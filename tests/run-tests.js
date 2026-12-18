@@ -264,8 +264,8 @@ runner.describe('Universal LLM Client & End-to-End Runtime', () => {
 runner.describe('Templates & Standalone HTML Bundler', () => {
   const registry = new NodeRegistry();
 
-  runner.it('verifies all 5 starter templates deserialize cleanly', () => {
-    const keys = ['template_rpg', 'template_chat', 'template_debate', 'template_story', 'template_decision'];
+  runner.it('verifies all 6 starter templates deserialize cleanly', () => {
+    const keys = ['template_rpg', 'template_chat', 'template_debate', 'template_story', 'template_decision', 'template_decision_guardrail'];
     for (const key of keys) {
       const tpl = ProjectTemplates[key];
       runner.assertTrue(Boolean(tpl), `Template ${key} exists`);
@@ -488,6 +488,31 @@ runner.describe('Decision Models (System One)', () => {
     await runtime.handlePlayerFormSubmit('The app crashes with a fatal bug and server error on startup', 'node_4');
     runner.assertEqual(model.variables.handled_count, 2);
     runner.assertEqual(model.variables.last_route, 'Technical Queue');
+  });
+
+  runner.it('executes Decision Model Guardrail Gate template across both onPass (LLM) and onFail (Skip) branches', async () => {
+    const registry = new NodeRegistry();
+    const model = new GraphModel();
+    const client = new UniversalLLMClient();
+    model.deserialize(ProjectTemplates.template_decision_guardrail, registry);
+
+    const runtime = new GraphRuntime(model, registry, client, null);
+
+    // 1. Damaged item refund request -> onPass -> wakes Support Agent LLM
+    await runtime.handlePlayerChoice('My mug arrived broken and damaged, please issue a refund', 0, 'node_4');
+    runner.assertEqual(model.variables.approved_count, 1);
+    runner.assertEqual(model.variables.blocked_count, 0);
+    runner.assertEqual(model.variables.verdict, 'APPROVED (onPass)');
+    runner.assertTrue(Number(model.variables.noul_prob) >= 0.55);
+    runner.assertTrue(String(model.variables.output_text || '').length > 20);
+
+    // 2. Friendly non-refund greeting -> onFail -> skips LLM (0 output tokens)
+    await runtime.handlePlayerChoice('Just saying hello, everything works fine and I am happy', 1, 'node_4');
+    runner.assertEqual(model.variables.approved_count, 1);
+    runner.assertEqual(model.variables.blocked_count, 1);
+    runner.assertEqual(model.variables.verdict, 'SKIPPED LLM (onFail)');
+    runner.assertTrue(Number(model.variables.noul_prob) < 0.55);
+    runner.assertTrue(String(model.variables.output_text || '').includes('LLM Skipped'));
   });
 });
 
