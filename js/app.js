@@ -474,6 +474,10 @@ class CosyApp {
       s.customUrl = document.getElementById('settingCustomUrl').value.trim();
       s.customApiKey = document.getElementById('settingCustomApiKey').value.trim();
       s.customModel = document.getElementById('settingCustomModel').value.trim();
+      s.defaultDecisionProvider = document.getElementById('settingDefaultDecisionProvider').value;
+      s.defaultDecisionModel = document.getElementById('settingDefaultDecisionModel').value.trim();
+      s.simpleJevUrl = document.getElementById('settingSimpleJevUrl').value.trim();
+      s.simpleJevApiKey = document.getElementById('settingSimpleJevApiKey').value.trim();
       s.mockFallback = document.getElementById('settingMockFallback').checked;
       this.llmClient.saveSettings();
       this.closeModal('modalSettings');
@@ -549,6 +553,10 @@ class CosyApp {
     document.getElementById('settingCustomUrl').value = s.customUrl || '';
     document.getElementById('settingCustomApiKey').value = s.customApiKey || '';
     document.getElementById('settingCustomModel').value = s.customModel || '';
+    document.getElementById('settingDefaultDecisionProvider').value = s.defaultDecisionProvider || 'mock';
+    document.getElementById('settingDefaultDecisionModel').value = s.defaultDecisionModel || '';
+    document.getElementById('settingSimpleJevUrl').value = s.simpleJevUrl || 'https://api.featherless.ai/v1/classifier';
+    document.getElementById('settingSimpleJevApiKey').value = s.simpleJevApiKey || '';
     document.getElementById('settingMockFallback').checked = s.mockFallback !== false;
   }
 

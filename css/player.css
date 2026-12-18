@@ -172,6 +172,8 @@
   border-radius: 4px;
   font-family: var(--cosy-font-mono);
   font-size: 12px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 .ui-story-entry {
   padding-top: 10px;

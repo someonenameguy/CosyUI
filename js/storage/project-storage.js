@@ -278,6 +278,54 @@ export class ProjectStorage {
         const reply = 'Action processed: "' + prompt.slice(0, 120) + '"\\n\\nThe world shifts in response to your choice. What will you do next?';
         setOut(n.id, 'text', reply); setOut(n.id, 'narrative', reply);
         await fire(n.id, n.type === 'llm.universal' ? 'onComplete' : 'trigger', depth);
+      } else if (n.type === 'llm.decision' || n.type === 'llm.decision_router') {
+        const stateText = String(getIn(n, 'state') || '').toLowerCase();
+        const scoreOverlap = (s) => {
+          const toks = String(s || '').toLowerCase().replace(/[^a-z0-9\\s]/g, ' ').split(/\\s+/).filter(t => t.length >= 3);
+          let hits = 0; toks.forEach(t => { if (stateText.includes(t)) hits++; });
+          return hits / Math.sqrt(toks.length || 1);
+        };
+        if (n.type === 'llm.decision_router') {
+          const opts = [
+            { port: 'routeA', raw: p.optionA },
+            { port: 'routeB', raw: p.optionB },
+            { port: 'routeC', raw: p.optionC }
+          ].filter(o => o.raw && String(o.raw).trim()).map(o => {
+            const idx = String(o.raw).indexOf(':');
+            return { port: o.port, key: idx > 0 ? o.raw.slice(0, idx).trim() : o.raw.trim(), desc: idx > 0 ? o.raw.slice(idx + 1).trim() : '' };
+          });
+          const rawScores = opts.map(o => Math.exp(0.2 + scoreOverlap(o.key + ' ' + o.desc) * 2.5));
+          const sum = rawScores.reduce((a, b) => a + b, 0) || 1;
+          const probs = {}; let best = opts[0]; let bestP = -1;
+          opts.forEach((o, i) => { const pr = Number((rawScores[i] / sum).toFixed(4)); probs[o.key] = pr; if (pr > bestP) { bestP = pr; best = o; } });
+          setOut(n.id, 'choice', best ? best.key : ''); setOut(n.id, 'confidence', bestP); setOut(n.id, 'probabilities', probs);
+          const minC = Number(p.minConfidence ?? 0.55);
+          await fire(n.id, best && bestP >= minC ? best.port : 'lowConf', depth);
+        } else {
+          const qType = p.questionType || 'choice';
+          const threshold = Number(p.threshold ?? 0.5);
+          let decision = 'true', value = 0.5, conf = 0.5, passed = true;
+          if (qType === 'score') {
+            const levels = String(p.criteria || 'Low\\nMedium\\nHigh').split(/\\r?\\n/).map(s => s.trim()).filter(Boolean);
+            const high = /urgent|critical|refund|outage|crash|broken|cancel/i.test(stateText);
+            const idx = high ? levels.length - 1 : Math.floor(levels.length / 2);
+            value = Number((idx * 0.92).toFixed(2)); conf = 0.78; decision = levels[idx] || String(value); passed = conf >= threshold;
+          } else if (qType === 'choice') {
+            const lines = String(p.criteria || 'a: Option A\\nb: Option B').split(/\\r?\\n/).map(s => s.trim()).filter(Boolean);
+            const entries = lines.map(l => { const i = l.indexOf(':'); return i > 0 ? [l.slice(0, i).trim(), l.slice(i + 1).trim()] : [l, '']; });
+            const exps = entries.map(([k, d]) => Math.exp(0.2 + scoreOverlap(k + ' ' + d) * 2.5));
+            const sum = exps.reduce((a, b) => a + b, 0) || 1;
+            let bi = 0; exps.forEach((v, i) => { if (v > exps[bi]) bi = i; });
+            decision = entries[bi]?.[0] || ''; value = Number((exps[bi] / sum).toFixed(4)); conf = value; passed = conf >= threshold;
+          } else {
+            const s = scoreOverlap(p.instructions || '');
+            value = Number((1 / (1 + Math.exp(-(s * 2)))).toFixed(4)); conf = Math.max(value, 1 - value); passed = value >= threshold; decision = passed ? 'true' : 'false';
+          }
+          setOut(n.id, 'decision', decision); setOut(n.id, 'value', value); setOut(n.id, 'confidence', conf); setOut(n.id, 'passed', passed);
+          setOut(n.id, 'result', { provider: 'mock', model: 'mock-decision', decision, value, confidence: conf });
+          await fire(n.id, 'onComplete', depth);
+          await fire(n.id, passed ? 'onPass' : 'onFail', depth);
+        }
       } else if (n.type === 'ui.story') {
         const txt = String(getIn(n, 'text') || '');
         const el = widgets.get(n.id)?.querySelector('.prose');

@@ -348,5 +348,180 @@ export const ProjectTemplates = {
       { id: 'conn_3', fromNode: 'node_7', fromPort: 'onComplete', toNode: 'node_5', toPort: 'trigger' },
       { id: 'conn_4', fromNode: 'node_7', fromPort: 'text', toNode: 'node_5', toPort: 'text' }
     ]
+  },
+
+  template_decision: {
+    metadata: {
+      title: 'Decision Model Triage Router',
+      description: 'Zero-output-token semantic routing and rubric urgency scoring powered by Decision Models (gemini-decision-2, simple-jev, or Offline Mock).',
+      version: '2.0.0'
+    },
+    variables: {
+      last_route: '—',
+      confidence: '—',
+      urgency_score: '—',
+      handled_count: 0
+    },
+    nodes: [
+      {
+        id: 'node_1',
+        type: 'ui.theme',
+        title: 'Emerald Triage Theme',
+        x: 48, y: 48, width: 255,
+        properties: { theme: 'emerald', accentColor: '#10b981', fontStyle: 'sans', layout: 'stack' }
+      },
+      {
+        id: 'node_2',
+        type: 'ui.header',
+        title: 'Triage Header',
+        x: 368, y: 48, width: 265,
+        properties: {
+          title: 'System One Triage Desk',
+          subtitle: 'Powered by Decision Models (gemini-decision-2 / simple-jev)',
+          badge: '0 Output Tokens'
+        }
+      },
+      {
+        id: 'node_3',
+        type: 'ui.variable_display',
+        title: 'Decision Telemetry',
+        x: 48, y: 384, width: 255,
+        properties: { title: 'Live Decision Metrics', variables: 'last_route, confidence, urgency_score, handled_count' }
+      },
+      {
+        id: 'node_4',
+        type: 'ui.input_form',
+        title: 'Incoming Request',
+        x: 48, y: 592, width: 265,
+        properties: {
+          label: 'Customer Message / Event',
+          placeholder: 'e.g. I was charged twice and need an urgent refund!',
+          buttonText: 'Evaluate & Route'
+        }
+      },
+      {
+        id: 'node_5',
+        type: 'llm.decision',
+        title: 'Urgency Grader (score)',
+        x: 368, y: 384, width: 315,
+        properties: {
+          provider: 'default',
+          model: '',
+          questionType: 'score',
+          questionId: 'urgency',
+          instructions: 'How urgent is this customer message?',
+          criteria: 'Routine: Normal informational question or feedback\nImportant: Disruptive bug, login issue, or billing mistake\nCritical: Urgent outage, double charge, refund demand, or cancel threat',
+          threshold: 0.45
+        }
+      },
+      {
+        id: 'node_6',
+        type: 'game.var_set',
+        title: 'Save Urgency Score',
+        x: 752, y: 160, width: 250,
+        properties: { name: 'urgency_score', operation: 'set', amount: '0' }
+      },
+      {
+        id: 'node_7',
+        type: 'llm.decision_router',
+        title: 'Intent Router (choice)',
+        x: 752, y: 416, width: 300,
+        properties: {
+          provider: 'default',
+          model: '',
+          instructions: 'Which support team should handle this message?',
+          optionA: 'billing: Payments, charges, invoices, or refunds',
+          optionB: 'technical: Bugs, crashes, errors, or outages',
+          optionC: 'general: Product questions, feedback, or other',
+          minConfidence: 0.4
+        }
+      },
+      {
+        id: 'node_8a',
+        type: 'game.var_set',
+        title: 'Route -> Billing',
+        x: 1120, y: 80, width: 245,
+        properties: { name: 'last_route', operation: 'set', amount: 'Billing Queue' }
+      },
+      {
+        id: 'node_8b',
+        type: 'game.var_set',
+        title: 'Route -> Technical',
+        x: 1120, y: 320, width: 245,
+        properties: { name: 'last_route', operation: 'set', amount: 'Technical Queue' }
+      },
+      {
+        id: 'node_8c',
+        type: 'game.var_set',
+        title: 'Route -> General',
+        x: 1120, y: 560, width: 245,
+        properties: { name: 'last_route', operation: 'set', amount: 'General Queue' }
+      },
+      {
+        id: 'node_8d',
+        type: 'game.var_set',
+        title: 'Route -> Human Review',
+        x: 1120, y: 800, width: 245,
+        properties: { name: 'last_route', operation: 'set', amount: 'Human Review (Low Conf)' }
+      },
+      {
+        id: 'node_9',
+        type: 'game.var_set',
+        title: 'Save Confidence',
+        x: 1440, y: 240, width: 250,
+        properties: { name: 'confidence', operation: 'set', amount: '0' }
+      },
+      {
+        id: 'node_10',
+        type: 'game.var_set',
+        title: 'Increment Handled',
+        x: 1440, y: 512, width: 250,
+        properties: { name: 'handled_count', operation: 'add', amount: '1' }
+      },
+      {
+        id: 'node_11',
+        type: 'llm.prompt',
+        title: 'Format Triage Summary',
+        x: 1440, y: 784, width: 280,
+        properties: {
+          template: '### Decision Result\n\n- **Input**: {{a}}\n- **Assigned Queue**: **{{var.last_route}}**\n- **Router Confidence**: `{{var.confidence}}`\n- **Urgency Score (0–2)**: `{{var.urgency_score}}` ({{c}})\n- **Route Probabilities**: `{{b}}`\n\n*Tip: Open Settings (⚙) to switch between Offline Mock, Google `gemini-decision-2`, OpenRouter Decisions, or free `simple-jev` Demo!*'
+        }
+      },
+      {
+        id: 'node_12',
+        type: 'ui.story',
+        title: 'Triage Output',
+        x: 1792, y: 448, width: 275,
+        properties: {
+          title: 'Decision Output',
+          text: 'Submit a message above (e.g. *"I was charged twice on my invoice and want a refund"* or *"The app crashes with a 500 error"*) to watch the **Urgency Grader** and **Intent Router** score & route it with zero output tokens.',
+          appendMode: false
+        }
+      }
+    ],
+    connections: [
+      { id: 'conn_1', fromNode: 'node_4', fromPort: 'onSubmit', toNode: 'node_5', toPort: 'trigger' },
+      { id: 'conn_2', fromNode: 'node_4', fromPort: 'value', toNode: 'node_5', toPort: 'state' },
+      { id: 'conn_3', fromNode: 'node_5', fromPort: 'onComplete', toNode: 'node_6', toPort: 'trigger' },
+      { id: 'conn_4', fromNode: 'node_5', fromPort: 'value', toNode: 'node_6', toPort: 'value' },
+      { id: 'conn_5', fromNode: 'node_6', fromPort: 'trigger', toNode: 'node_7', toPort: 'trigger' },
+      { id: 'conn_6', fromNode: 'node_4', fromPort: 'value', toNode: 'node_7', toPort: 'state' },
+      { id: 'conn_7', fromNode: 'node_7', fromPort: 'routeA', toNode: 'node_8a', toPort: 'trigger' },
+      { id: 'conn_8', fromNode: 'node_7', fromPort: 'routeB', toNode: 'node_8b', toPort: 'trigger' },
+      { id: 'conn_9', fromNode: 'node_7', fromPort: 'routeC', toNode: 'node_8c', toPort: 'trigger' },
+      { id: 'conn_10', fromNode: 'node_7', fromPort: 'lowConf', toNode: 'node_8d', toPort: 'trigger' },
+      { id: 'conn_11', fromNode: 'node_8a', fromPort: 'trigger', toNode: 'node_9', toPort: 'trigger' },
+      { id: 'conn_12', fromNode: 'node_8b', fromPort: 'trigger', toNode: 'node_9', toPort: 'trigger' },
+      { id: 'conn_13', fromNode: 'node_8c', fromPort: 'trigger', toNode: 'node_9', toPort: 'trigger' },
+      { id: 'conn_14', fromNode: 'node_8d', fromPort: 'trigger', toNode: 'node_9', toPort: 'trigger' },
+      { id: 'conn_15', fromNode: 'node_7', fromPort: 'confidence', toNode: 'node_9', toPort: 'value' },
+      { id: 'conn_16', fromNode: 'node_9', fromPort: 'trigger', toNode: 'node_10', toPort: 'trigger' },
+      { id: 'conn_17', fromNode: 'node_10', fromPort: 'trigger', toNode: 'node_12', toPort: 'trigger' },
+      { id: 'conn_18', fromNode: 'node_4', fromPort: 'value', toNode: 'node_11', toPort: 'a' },
+      { id: 'conn_19', fromNode: 'node_7', fromPort: 'probabilities', toNode: 'node_11', toPort: 'b' },
+      { id: 'conn_20', fromNode: 'node_5', fromPort: 'decision', toNode: 'node_11', toPort: 'c' },
+      { id: 'conn_21', fromNode: 'node_11', fromPort: 'prompt', toNode: 'node_12', toPort: 'text' }
+    ]
   }
 };
+

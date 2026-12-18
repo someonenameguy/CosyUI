@@ -264,8 +264,8 @@ runner.describe('Universal LLM Client & End-to-End Runtime', () => {
 runner.describe('Templates & Standalone HTML Bundler', () => {
   const registry = new NodeRegistry();
 
-  runner.it('verifies all 4 starter templates deserialize cleanly', () => {
-    const keys = ['template_rpg', 'template_chat', 'template_debate', 'template_story'];
+  runner.it('verifies all 5 starter templates deserialize cleanly', () => {
+    const keys = ['template_rpg', 'template_chat', 'template_debate', 'template_story', 'template_decision'];
     for (const key of keys) {
       const tpl = ProjectTemplates[key];
       runner.assertTrue(Boolean(tpl), `Template ${key} exists`);
@@ -284,6 +284,210 @@ runner.describe('Templates & Standalone HTML Bundler', () => {
     runner.assertTrue(html.includes('<!DOCTYPE html>'));
     runner.assertTrue(html.includes('Fantasy RPG Adventure'));
     runner.assertTrue(html.includes('async function execNode'));
+    runner.assertTrue(html.includes('llm.decision_router'));
+  });
+});
+
+// ----------------------------------------------------
+// SUITE 7: Decision Models (gemini-decision-2, OpenRouter, simple-jev, Mock)
+// ----------------------------------------------------
+runner.describe('Decision Models (System One)', () => {
+  runner.it('parses human-friendly and JSON decision criteria and resolves Simple Jev URLs', () => {
+    const client = new UniversalLLMClient();
+
+    const choiceCrit = client.parseDecisionCriteria('choice', 'billing: Refunds and invoices\ntechnical: Crashes\ngeneral');
+    runner.assertDeepEqual(choiceCrit, {
+      billing: 'Refunds and invoices',
+      technical: 'Crashes',
+      general: ''
+    });
+
+    const scoreCrit = client.parseDecisionCriteria('score', 'Low\nMedium\nCritical');
+    runner.assertDeepEqual(scoreCrit, ['Low', 'Medium', 'Critical']);
+
+    const noulCrit = client.parseDecisionCriteria('noul', 'true: Explicitly asks for refund\nfalse: No refund requested');
+    runner.assertDeepEqual(noulCrit, {
+      true: 'Explicitly asks for refund',
+      false: 'No refund requested'
+    });
+
+    runner.assertEqual(client.resolveSimpleJevEndpoint('http://127.0.0.1:8000'), 'http://127.0.0.1:8000/v1/classifier');
+    runner.assertEqual(client.resolveSimpleJevEndpoint('http://127.0.0.1:8000/v1'), 'http://127.0.0.1:8000/v1/classifier');
+    runner.assertEqual(client.resolveSimpleJevEndpoint('https://api.featherless.ai/v1/classifier'), 'https://api.featherless.ai/v1/classifier');
+    runner.assertEqual(client.resolveSimpleJevEndpoint('http://127.0.0.1:8000/v1/systemone'), 'http://127.0.0.1:8000/v1/systemone');
+  });
+
+  runner.it('scrubs Simple Jev and Featherless keys during project export', () => {
+    const clean = Sanitizer.scrubSensitiveKeys({
+      simpleJevApiKey: 'fl-secret-key',
+      featherlessKey: 'fl-other-key',
+      simpleJevUrl: 'http://127.0.0.1:8000/v1/classifier'
+    });
+    runner.assertEqual(clean.simpleJevApiKey, undefined);
+    runner.assertEqual(clean.featherlessKey, undefined);
+    runner.assertEqual(clean.simpleJevUrl, 'http://127.0.0.1:8000/v1/classifier');
+  });
+
+  runner.it('evaluates noul, choice, and score questions offline with Offline Mock Decision Simulator', async () => {
+    const client = new UniversalLLMClient();
+    const res = await client.decide({
+      provider: 'mock',
+      state: 'I was charged twice on my invoice and urgently need a refund right now!',
+      questions: {
+        wants_refund: {
+          type: 'noul',
+          instructions: 'Does the customer request a refund?',
+          criteria: { true: 'Asks for refund or money back', false: 'General inquiry' }
+        },
+        team: {
+          type: 'choice',
+          instructions: 'Which support team should handle this?',
+          criteria: {
+            billing: 'Payments, double charges, invoices, refunds',
+            technical: 'Bugs, crashes, server errors',
+            general: 'General questions'
+          }
+        },
+        urgency: {
+          type: 'score',
+          instructions: 'How urgent is this ticket?',
+          criteria: ['Routine', 'Important', 'Critical']
+        }
+      }
+    });
+
+    runner.assertEqual(res.provider, 'mock');
+    runner.assertEqual(res.usage.output_tokens, 0);
+    runner.assertTrue(res.answers.wants_refund.noul > 0.5, 'refund noul should be > 0.5');
+    runner.assertEqual(res.answers.team.choice, 'billing');
+    runner.assertTrue(res.answers.team.confidence > 0.4, 'billing confidence should dominate');
+    runner.assertTrue(res.answers.urgency.score > 1.0, 'urgent refund should score above 1.0');
+    runner.assertEqual(res.answers.urgency.legend['2'], 'Critical');
+  });
+
+  runner.it('formats exact wire payloads for gemini-decision-2, OpenRouter Decisions, and simple-jev', async () => {
+    const client = new UniversalLLMClient();
+    client.settings.geminiKey = 'test-gemini-key';
+    client.settings.openRouterKey = 'test-or-key';
+    client.settings.simpleJevApiKey = 'test-jev-key';
+    client.settings.mockFallback = false;
+
+    const captured = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => {
+      captured.push({ url, headers: init.headers, body: JSON.parse(init.body) });
+      if (url.includes('generativelanguage.googleapis.com/v1beta/decisions')) {
+        return {
+          ok: true,
+          json: async () => ({
+            answers: {
+              is_damaged: { type: 'noul', noul: 0.997, confidence: 0.997 }
+            },
+            usage: { total_input_tokens: 42, total_output_tokens: 0 }
+          })
+        };
+      }
+      if (url.includes('openrouter.ai/api/v1/decisions')) {
+        return {
+          ok: true,
+          json: async () => ({
+            model: 'google/gemini-decision-2',
+            answers: {
+              route: { type: 'choice', choice: 'billing', confidence: 0.91, probabilities: { billing: 0.91, tech: 0.09 } }
+            }
+          })
+        };
+      }
+      return {
+        ok: true,
+        json: async () => ({
+          model: 'featherless-ai/Qwen3.6-35B-A3B-classifier',
+          answers: {
+            refund: { type: 'noul', noul: 0.92 }
+          },
+          usage: { input_tokens: 80, output_tokens: 1 }
+        })
+      };
+    };
+
+    try {
+      // 1. Google Gemini Decisions API (gemini-decision-2)
+      const gRes = await client.decide({
+        provider: 'gemini_decision',
+        state: 'The mug arrived cracked.',
+        questions: {
+          is_damaged: {
+            type: 'noul',
+            instructions: 'Did the item arrive damaged?',
+            criteria: { true: 'Broken or cracked', false: 'Intact' }
+          }
+        }
+      });
+      runner.assertEqual(captured[0].url, 'https://generativelanguage.googleapis.com/v1beta/decisions');
+      runner.assertEqual(captured[0].headers['x-goog-api-key'], 'test-gemini-key');
+      runner.assertEqual(captured[0].body.model, 'gemini-decision-2');
+      runner.assertEqual(captured[0].body.input, 'The mug arrived cracked.');
+      runner.assertEqual(captured[0].body.questions.is_damaged.criteria.true_description, 'Broken or cracked');
+      // Full [0, 1] range preserved (not clamped to 0.99)
+      runner.assertApprox(gRes.answers.is_damaged.noul, 0.997, 0.0001);
+
+      // 2. OpenRouter Decisions API
+      const orRes = await client.decide({
+        provider: 'openrouter_decision',
+        state: 'Refund my double charge.',
+        questions: {
+          route: { type: 'choice', instructions: 'Route ticket', criteria: { billing: 'Payments', tech: 'Bugs' } }
+        }
+      });
+      runner.assertEqual(captured[1].url, 'https://openrouter.ai/api/v1/decisions');
+      runner.assertEqual(captured[1].headers['Authorization'], 'Bearer test-or-key');
+      runner.assertEqual(captured[1].body.model, 'google/gemini-decision-2');
+      runner.assertEqual(captured[1].body.state, 'Refund my double charge.');
+      runner.assertEqual(orRes.answers.route.choice, 'billing');
+
+      // 3. Simple Jev Public Demo (no auth header, confidence auto-derived for noul)
+      const jevRes = await client.decide({
+        provider: 'simple_jev_demo',
+        state: 'Please refund my order.',
+        questions: {
+          refund: { type: 'noul', instructions: 'Requests refund?' }
+        }
+      });
+      runner.assertEqual(captured[2].url, 'https://simple-jev-demo-api.featherless.ai/v1/classifier');
+      runner.assertEqual(captured[2].headers['Authorization'], undefined);
+      runner.assertEqual(captured[2].body.model, 'featherless-ai/Qwen3.6-35B-A3B-classifier');
+      runner.assertApprox(jevRes.answers.refund.confidence, 0.92, 0.0001);
+
+      // 4. Guard against calling generative Gemini endpoint with gemini-decision-2
+      let threwGuard = false;
+      try {
+        await client.callGemini({ model: 'gemini-decision-2', prompt: 'hi' });
+      } catch (err) {
+        threwGuard = err.message.includes('Decisions API');
+      }
+      runner.assertTrue(threwGuard, 'callGemini should reject gemini-decision-2 with a helpful message');
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
+
+  runner.it('executes Decision Model Triage template end-to-end (Urgency Grader -> Decision Router -> HUD)', async () => {
+    const registry = new NodeRegistry();
+    const model = new GraphModel();
+    const client = new UniversalLLMClient();
+    model.deserialize(ProjectTemplates.template_decision, registry);
+
+    const runtime = new GraphRuntime(model, registry, client, null);
+    await runtime.handlePlayerFormSubmit('I was charged twice on my invoice and urgently need a refund!', 'node_4');
+
+    runner.assertEqual(model.variables.handled_count, 1);
+    runner.assertEqual(model.variables.last_route, 'Billing Queue');
+    runner.assertTrue(Number(model.variables.confidence) > 0.4);
+    runner.assertTrue(Number(model.variables.urgency_score) > 0.8);
+
+    await runtime.handlePlayerFormSubmit('The app crashes with a fatal bug and server error on startup', 'node_4');
+    runner.assertEqual(model.variables.handled_count, 2);
+    runner.assertEqual(model.variables.last_route, 'Technical Queue');
   });
 });
 
@@ -291,3 +495,4 @@ const res = await runner.runAll();
 if (res.failed > 0) {
   process.exit(1);
 }
+

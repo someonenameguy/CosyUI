@@ -37,6 +37,7 @@
           <option value="template_chat">AI Chat Studio + Memory</option>
           <option value="template_debate">Multi-Agent AI Debate</option>
           <option value="template_story">Sci-Fi Ship Terminal</option>
+          <option value="template_decision">Decision Model Triage Router</option>
         </select>
       </div>
 
@@ -114,7 +115,7 @@
         <div id="nodeSearchPalette" class="node-search-palette" role="dialog" aria-label="Add Node Palette">
           <div class="palette-search-box">
             <span style="color:var(--cosy-text-subtle);">⌕</span>
-            <input type="text" id="paletteSearchInput" class="palette-search-input" placeholder="Search nodes (LLM, Chatbox, Dice, Theme...)" autocomplete="off">
+            <input type="text" id="paletteSearchInput" class="palette-search-input" placeholder="Search nodes (LLM, Decision, Chatbox, Dice, Theme...)" autocomplete="off">
           </div>
           <div id="paletteCategoryTabs" class="palette-category-tabs">
             <button type="button" class="palette-tab active" data-category="all">All</button>
@@ -216,6 +217,38 @@
             </div>
           </div>
 
+          <hr class="modal-divider">
+
+          <div class="form-group">
+            <label class="form-label" for="settingDefaultDecisionProvider">Default Decision Model Provider (System One)</label>
+            <select id="settingDefaultDecisionProvider" class="cosy-select" style="width:100%;max-width:none;">
+              <option value="mock">Offline Mock Decision Simulator (Instant &amp; Free)</option>
+              <option value="gemini_decision">Google Gemini Decisions API (gemini-decision-2)</option>
+              <option value="openrouter_decision">OpenRouter Decisions API (gemini-decision-2 / Jev)</option>
+              <option value="simple_jev_demo">Simple Jev Public Demo (Free, No Key Required)</option>
+              <option value="simple_jev">Simple Jev (Featherless Prod / Self-Hosted HF Server)</option>
+            </select>
+            <p class="form-hint">
+              Decision models return calibrated yes/no (<code>noul</code>), <code>choice</code>, and rubric <code>score</code> probabilities with zero output tokens. Gemini Decisions reuses your Gemini API Key; OpenRouter Decisions reuses your OpenRouter Key.
+            </p>
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="settingDefaultDecisionModel">Default Decision Model ID (optional)</label>
+            <input type="text" id="settingDefaultDecisionModel" class="form-input" placeholder="Leave blank for auto (gemini-decision-2 / Qwen3.6-35B-A3B-classifier)">
+          </div>
+
+          <div class="form-row">
+            <div class="form-group" style="flex:1.2;">
+              <label class="form-label" for="settingSimpleJevUrl">Simple Jev Classifier URL</label>
+              <input type="text" id="settingSimpleJevUrl" class="form-input" value="https://api.featherless.ai/v1/classifier" placeholder="https://api.featherless.ai/v1/classifier or http://127.0.0.1:8000/v1/classifier">
+            </div>
+            <div class="form-group" style="flex:1;">
+              <label class="form-label" for="settingSimpleJevApiKey">Simple Jev API Key (optional)</label>
+              <input type="password" id="settingSimpleJevApiKey" class="form-input" placeholder="Featherless Bearer key">
+            </div>
+          </div>
+
           <div class="form-group" style="margin-bottom:0;">
             <label class="node-checkbox-label" style="font-size:12.5px;color:var(--cosy-text-main);">
               <input type="checkbox" id="settingMockFallback" checked>
@@ -294,6 +327,7 @@
             <li><strong>Orange Square Sockets</strong> pass execution triggers (when nodes run).</li>
             <li><strong>Colored Circle Sockets</strong> pass data (text, numbers, JSON, arrays).</li>
             <li><strong>UI Widgets (Purple)</strong> render directly into the Player pane. Drag them vertically to reorder, or add a <em>UI Theme &amp; Layout</em> node to restyle the frontend!</li>
+            <li><strong>Decision Models (⚖ / ⑃)</strong> evaluate <code>noul</code> (yes/no), <code>choice</code>, and <code>score</code> questions via <code>gemini-decision-2</code>, OpenRouter Decisions, <code>simple-jev</code>, or the Offline Mock Decision Simulator with zero output tokens.</li>
           </ul>
           <table class="var-table" style="margin-bottom:12px;">
             <thead><tr><th>Shortcut / Action</th><th>Effect</th></tr></thead>

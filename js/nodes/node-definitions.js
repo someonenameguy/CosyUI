@@ -271,6 +271,273 @@ export const NodeDefinitions = {
     }
   },
 
+  'llm.decision': {
+    title: 'Decision Model',
+    category: 'llm',
+    icon: '⚖',
+    width: 315,
+    inputs: {
+      trigger: { label: 'Evaluate', type: 'trigger' },
+      state: { label: 'State / Input', type: 'any' },
+      instructions: { label: 'Question', type: 'string' },
+      questionsJson: { label: 'Batch JSON', type: 'object' }
+    },
+    outputs: {
+      onComplete: { label: 'Done', type: 'trigger' },
+      onPass: { label: 'Yes / High Conf', type: 'trigger' },
+      onFail: { label: 'No / Low Conf', type: 'trigger' },
+      decision: { label: 'Decision', type: 'string' },
+      value: { label: 'Score / Prob', type: 'number' },
+      confidence: { label: 'Confidence', type: 'number' },
+      passed: { label: 'Passed', type: 'boolean' },
+      result: { label: 'Full Result', type: 'object' }
+    },
+    properties: {
+      provider: {
+        type: 'select',
+        label: 'Decision Provider',
+        default: 'default',
+        options: [
+          { value: 'default', label: 'Use Global Decision Default (Settings)' },
+          { value: 'mock', label: 'Offline Mock Decision Simulator' },
+          { value: 'gemini_decision', label: 'Google Gemini Decisions (gemini-decision-2)' },
+          { value: 'openrouter_decision', label: 'OpenRouter Decisions (gemini-decision-2 / Jev)' },
+          { value: 'simple_jev_demo', label: 'Simple Jev Public Demo (Free, No Key)' },
+          { value: 'simple_jev', label: 'Simple Jev (Featherless / Self-Hosted)' }
+        ]
+      },
+      model: {
+        type: 'text',
+        label: 'Model ID (blank = auto)',
+        default: '',
+        placeholder: 'gemini-decision-2, featherless-ai/Qwen3.6-35B-A3B-classifier'
+      },
+      questionType: {
+        type: 'select',
+        label: 'Question Type',
+        default: 'choice',
+        options: [
+          { value: 'noul', label: 'Yes / No (noul)' },
+          { value: 'choice', label: 'Single-Select (choice)' },
+          { value: 'score', label: 'Rubric Rating (score)' },
+          { value: 'batch', label: 'Multi-Question JSON (batch)' }
+        ]
+      },
+      questionId: {
+        type: 'text',
+        label: 'Question Key',
+        default: 'decision',
+        placeholder: 'e.g. route, is_safe, urgency'
+      },
+      instructions: {
+        type: 'textarea',
+        label: 'Question Instructions',
+        rows: 2,
+        default: 'Which category best fits this input?'
+      },
+      criteria: {
+        type: 'textarea',
+        label: 'Criteria (key: desc / levels / JSON)',
+        rows: 3,
+        default: 'billing: Payments, refunds, or invoices\ntechnical: Bugs, crashes, or errors\ngeneral: General questions or feedback'
+      },
+      threshold: {
+        type: 'number',
+        label: 'Pass / Confidence Threshold (0–1)',
+        default: 0.5,
+        step: 0.05,
+        min: 0,
+        max: 1
+      }
+    },
+    async execute(scope) {
+      const state = await scope.getInputValue('state');
+      const dynamicInstructions = await scope.getInputValue('instructions');
+      const batchInput = await scope.getInputValue('questionsJson');
+
+      const qType = scope.properties.questionType || 'choice';
+      const qId = String(scope.properties.questionId || 'decision').replace(/[^A-Za-z0-9_-]/g, '_') || 'decision';
+      const instructions = (dynamicInstructions !== null && dynamicInstructions !== undefined && String(dynamicInstructions).trim() !== '')
+        ? String(dynamicInstructions)
+        : String(scope.properties.instructions || 'Evaluate the provided input.');
+      const threshold = Number.isFinite(Number(scope.properties.threshold)) ? Number(scope.properties.threshold) : 0.5;
+
+      let questions = null;
+      if (batchInput && typeof batchInput === 'object' && !Array.isArray(batchInput) && Object.keys(batchInput).length > 0) {
+        questions = batchInput;
+      } else if (qType === 'batch') {
+        questions = scope.llmClient.parseDecisionCriteria('batch', scope.properties.criteria);
+        if (!questions || typeof questions !== 'object' || Object.keys(questions).length === 0) {
+          throw new Error('Batch mode requires a valid JSON questions map in Criteria or Batch JSON input.');
+        }
+      } else {
+        const parsedCriteria = scope.llmClient.parseDecisionCriteria(qType, scope.properties.criteria);
+        const qDef = { type: qType, instructions };
+        if (parsedCriteria !== undefined) qDef.criteria = parsedCriteria;
+        questions = { [qId]: qDef };
+      }
+
+      const response = await scope.llmClient.decide({
+        provider: scope.properties.provider,
+        model: scope.properties.model,
+        state: state !== null && state !== undefined && state !== '' ? state : 'No input provided.',
+        questions,
+        signal: scope.signal
+      });
+
+      const primaryKey = response.answers[qId] ? qId : Object.keys(response.answers)[0];
+      const primary = primaryKey ? response.answers[primaryKey] : null;
+
+      let decision = '';
+      let value = 0;
+      let confidence = 0;
+      let passed = false;
+
+      if (primary) {
+        if (primary.type === 'noul') {
+          value = Number(primary.noul ?? 0);
+          confidence = Number(primary.confidence ?? Math.max(value, 1 - value));
+          passed = value >= threshold;
+          decision = passed ? 'true' : 'false';
+        } else if (primary.type === 'choice') {
+          decision = String(primary.choice ?? '');
+          confidence = Number(primary.confidence ?? 0);
+          value = Number(primary.probabilities?.[decision] ?? confidence);
+          passed = confidence >= threshold;
+        } else if (primary.type === 'score') {
+          value = Number(primary.score ?? 0);
+          confidence = Number(primary.confidence ?? 0);
+          const probs = primary.probabilities || {};
+          const topIdx = Object.keys(probs).sort((a, b) => Number(probs[b]) - Number(probs[a]))[0];
+          decision = (topIdx !== undefined && primary.legend?.[topIdx])
+            ? String(primary.legend[topIdx])
+            : String(value);
+          passed = confidence >= threshold;
+        } else {
+          decision = JSON.stringify(primary);
+          confidence = Number(primary.confidence ?? 1);
+          passed = confidence >= threshold;
+        }
+      }
+
+      scope.setOutputValue('decision', decision);
+      scope.setOutputValue('value', value);
+      scope.setOutputValue('confidence', confidence);
+      scope.setOutputValue('passed', passed);
+      scope.setOutputValue('result', response);
+
+      scope.log(`[${response.model}] ${primaryKey || 'decision'} => ${decision} (val=${Number(value).toFixed(3)}, conf=${(confidence * 100).toFixed(1)}%)`);
+      await scope.trigger('onComplete');
+      await scope.trigger(passed ? 'onPass' : 'onFail');
+    }
+  },
+
+  'llm.decision_router': {
+    title: 'Decision Router',
+    category: 'llm',
+    icon: '⑃',
+    width: 300,
+    inputs: {
+      trigger: { label: 'Route', type: 'trigger' },
+      state: { label: 'State / Text', type: 'any' }
+    },
+    outputs: {
+      routeA: { label: 'Route A', type: 'trigger' },
+      routeB: { label: 'Route B', type: 'trigger' },
+      routeC: { label: 'Route C', type: 'trigger' },
+      lowConf: { label: 'Low Conf', type: 'trigger' },
+      choice: { label: 'Chosen', type: 'string' },
+      confidence: { label: 'Confidence', type: 'number' },
+      probabilities: { label: 'Probabilities', type: 'object' }
+    },
+    properties: {
+      provider: {
+        type: 'select',
+        label: 'Decision Provider',
+        default: 'default',
+        options: [
+          { value: 'default', label: 'Use Global Decision Default (Settings)' },
+          { value: 'mock', label: 'Offline Mock Decision Simulator' },
+          { value: 'gemini_decision', label: 'Google Gemini Decisions (gemini-decision-2)' },
+          { value: 'openrouter_decision', label: 'OpenRouter Decisions (gemini-decision-2 / Jev)' },
+          { value: 'simple_jev_demo', label: 'Simple Jev Public Demo (Free, No Key)' },
+          { value: 'simple_jev', label: 'Simple Jev (Featherless / Self-Hosted)' }
+        ]
+      },
+      model: {
+        type: 'text',
+        label: 'Model ID (blank = auto)',
+        default: '',
+        placeholder: 'Auto (gemini-decision-2 / simple-jev)'
+      },
+      instructions: {
+        type: 'textarea',
+        label: 'Routing Question',
+        rows: 2,
+        default: 'Which route best matches the user request?'
+      },
+      optionA: { type: 'text', label: 'Route A (key: description)', default: 'billing: Payments, charges, invoices, or refunds' },
+      optionB: { type: 'text', label: 'Route B (key: description)', default: 'technical: Bugs, errors, crashes, or outages' },
+      optionC: { type: 'text', label: 'Route C (key: description)', default: 'general: General questions, onboarding, or other' },
+      minConfidence: { type: 'number', label: 'Min Confidence (0–1)', default: 0.55, step: 0.05, min: 0, max: 1 }
+    },
+    async execute(scope) {
+      const parseOption = (raw, fallbackKey) => {
+        const str = String(raw || '').trim();
+        if (!str) return null;
+        const idx = str.indexOf(':');
+        if (idx > 0) {
+          return { key: str.slice(0, idx).trim() || fallbackKey, desc: str.slice(idx + 1).trim() };
+        }
+        return { key: str, desc: '' };
+      };
+
+      const optA = parseOption(scope.properties.optionA, 'route_a');
+      const optB = parseOption(scope.properties.optionB, 'route_b');
+      const optC = parseOption(scope.properties.optionC, 'route_c');
+
+      const criteria = {};
+      const keyToPort = {};
+      if (optA) { criteria[optA.key] = optA.desc; keyToPort[optA.key] = 'routeA'; }
+      if (optB) { criteria[optB.key] = optB.desc; keyToPort[optB.key] = 'routeB'; }
+      if (optC) { criteria[optC.key] = optC.desc; keyToPort[optC.key] = 'routeC'; }
+
+      if (Object.keys(criteria).length < 2) {
+        throw new Error('Decision Router requires at least two routes (Route A and Route B).');
+      }
+
+      const state = await scope.getInputValue('state');
+      const minConf = Number.isFinite(Number(scope.properties.minConfidence)) ? Number(scope.properties.minConfidence) : 0.55;
+
+      const response = await scope.llmClient.decide({
+        provider: scope.properties.provider,
+        model: scope.properties.model,
+        state: state !== null && state !== undefined && state !== '' ? state : 'No input provided.',
+        questions: {
+          route: {
+            type: 'choice',
+            instructions: String(scope.properties.instructions || 'Which route best matches the user request?'),
+            criteria
+          }
+        },
+        signal: scope.signal
+      });
+
+      const ans = response.answers.route || Object.values(response.answers)[0] || {};
+      const chosen = String(ans.choice || '');
+      const confidence = Number(ans.confidence ?? 0);
+      const probabilities = ans.probabilities || {};
+
+      scope.setOutputValue('choice', chosen);
+      scope.setOutputValue('confidence', confidence);
+      scope.setOutputValue('probabilities', probabilities);
+
+      const targetPort = confidence >= minConf && keyToPort[chosen] ? keyToPort[chosen] : 'lowConf';
+      scope.log(`[${response.model}] choice="${chosen}" (${(confidence * 100).toFixed(1)}%) => ${targetPort}`);
+      await scope.trigger(targetPort);
+    }
+  },
+
   'llm.mock': {
     title: 'Quick Mock LLM',
     category: 'llm',

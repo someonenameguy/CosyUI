@@ -84,7 +84,7 @@ export const Sanitizer = {
    * Deeply scrub sensitive API keys/tokens before project export
    */
   scrubSensitiveKeys(obj) {
-    const sensitivePattern = /(api[_-]?key|openai[_-]?key|anthropic[_-]?key|gemini[_-]?key|openrouter[_-]?key|secret|token|password|authorization|bearer)/i;
+    const sensitivePattern = /(api[_-]?key|openai[_-]?key|anthropic[_-]?key|gemini[_-]?key|openrouter[_-]?key|simplejev[_-]?key|featherless[_-]?key|secret|token|password|authorization|bearer)/i;
     const seen = new WeakSet();
 
     function cloneAndScrub(val) {
