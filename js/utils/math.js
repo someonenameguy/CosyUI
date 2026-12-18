@@ -1,11 +1,24 @@
 /**
- * CosyUI - Math & Geometry Utilities
- * High performance matrix transformations, Bézier calculations, and AABB math.
+ * CosyUI v2 - Math & Geometry Utilities
+ * Coordinate transforms, grid snapping, cubic Bézier cables, and AABB calculations.
  */
-
 export const MathUtils = {
+  clamp(val, min, max) {
+    return Math.min(Math.max(val, min), max);
+  },
+
+  snapToGrid(val, gridSize = 16) {
+    return Math.round(val / gridSize) * gridSize;
+  },
+
+  distance(x1, y1, x2, y2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    return Math.hypot(dx, dy);
+  },
+
   /**
-   * Convert Screen coordinate to Canvas World coordinate
+   * Transform container-local screen coordinates to graph world coordinates
    */
   screenToWorld(screenX, screenY, panX, panY, zoom) {
     return {
@@ -15,7 +28,7 @@ export const MathUtils = {
   },
 
   /**
-   * Convert Canvas World coordinate to Screen coordinate
+   * Transform graph world coordinates to container-local screen coordinates
    */
   worldToScreen(worldX, worldY, panX, panY, zoom) {
     return {
@@ -25,70 +38,47 @@ export const MathUtils = {
   },
 
   /**
-   * Clamp value between min and max
-   */
-  clamp(value, min, max) {
-    return Math.max(min, Math.min(max, value));
-  },
-
-  /**
-   * Euclidean distance between two points
-   */
-  distance(x1, y1, x2, y2) {
-    const dx = x2 - x1;
-    const dy = y2 - y1;
-    return Math.hypot(dx, dy);
-  },
-
-  /**
-   * Snap coordinate to grid
-   */
-  snapToGrid(value, gridSize = 16) {
-    return Math.round(value / gridSize) * gridSize;
-  },
-
-  /**
-   * Calculate SVG cubic Bézier path string between two ports
+   * Calculate smooth horizontal cubic Bézier SVG path between two world points
    */
   calculateCubicBezier(x1, y1, x2, y2) {
-    const dx = Math.abs(x2 - x1);
+    const dx = x2 - x1;
     const dy = Math.abs(y2 - y1);
-    
-    // Calculate adaptive horizontal curvature offset
-    let offset = Math.max(dx * 0.45, 40);
-    if (x2 < x1) {
-      // Loopback curve when target is behind source
-      offset = Math.max((x1 - x2) * 0.7, dy * 0.4, 60);
-    }
-
-    const cx1 = x1 + offset;
-    const cy1 = y1;
-    const cx2 = x2 - offset;
-    const cy2 = y2;
+    const curvature = Math.max(Math.abs(dx) * 0.5, Math.min(140, 48 + dy * 0.25));
+    const cp1x = x1 + curvature;
+    const cp1y = y1;
+    const cp2x = x2 - curvature;
+    const cp2y = y2;
 
     return {
-      path: `M ${x1} ${y1} C ${cx1} ${cy1}, ${cx2} ${cy2}, ${x2} ${y2}`,
-      p0: { x: x1, y: y1 },
-      p1: { x: cx1, y: cy1 },
-      p2: { x: cx2, y: cy2 },
-      p3: { x: x2, y: y2 }
+      path: `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`,
+      cp1x, cp1y, cp2x, cp2y
     };
   },
 
   /**
-   * Hit test a point against a cubic Bézier curve with threshold
+   * Evaluate point on cubic Bézier at parameter t in [0, 1]
    */
-  hitTestBezier(px, py, x1, y1, x2, y2, threshold = 8) {
-    const { p0, p1, p2, p3 } = this.calculateCubicBezier(x1, y1, x2, y2);
-    const samples = 20;
-    
-    for (let i = 0; i <= samples; i++) {
-      const t = i / samples;
-      const t1 = 1 - t;
-      const bx = t1 * t1 * t1 * p0.x + 3 * t1 * t1 * t * p1.x + 3 * t1 * t * t * p2.x + t * t * t * p3.x;
-      const by = t1 * t1 * t1 * p0.y + 3 * t1 * t1 * t * p1.y + 3 * t1 * t * t * p2.y + t * t * t * p3.y;
-      
-      if (this.distance(px, py, bx, by) <= threshold) {
+  evaluateCubicBezier(t, x1, y1, cp1x, cp1y, cp2x, cp2y, x2, y2) {
+    const u = 1 - t;
+    const tt = t * t;
+    const uu = u * u;
+    const uuu = uu * u;
+    const ttt = tt * t;
+
+    return {
+      x: uuu * x1 + 3 * uu * t * cp1x + 3 * u * tt * cp2x + ttt * x2,
+      y: uuu * y1 + 3 * uu * t * cp1y + 3 * u * tt * cp2y + ttt * y2
+    };
+  },
+
+  /**
+   * Hit test a point against a cubic Bézier curve
+   */
+  hitTestBezier(px, py, x1, y1, x2, y2, threshold = 8, steps = 20) {
+    const { cp1x, cp1y, cp2x, cp2y } = this.calculateCubicBezier(x1, y1, x2, y2);
+    for (let i = 0; i <= steps; i++) {
+      const pt = this.evaluateCubicBezier(i / steps, x1, y1, cp1x, cp1y, cp2x, cp2y, x2, y2);
+      if (this.distance(px, py, pt.x, pt.y) <= threshold) {
         return true;
       }
     }
@@ -96,11 +86,20 @@ export const MathUtils = {
   },
 
   /**
-   * Calculate Axis-Aligned Bounding Box (AABB) of an array of nodes
+   * Axis-aligned bounding box for a collection of nodes
    */
   calculateAABB(nodes, padding = 60) {
     if (!nodes || nodes.length === 0) {
-      return { minX: 0, minY: 0, maxX: 800, maxY: 600, width: 800, height: 600, centerX: 400, centerY: 300 };
+      return {
+        minX: -padding,
+        minY: -padding,
+        maxX: 400 + padding,
+        maxY: 300 + padding,
+        width: 400 + padding * 2,
+        height: 300 + padding * 2,
+        centerX: 200,
+        centerY: 150
+      };
     }
 
     let minX = Infinity;
@@ -111,10 +110,10 @@ export const MathUtils = {
     for (const node of nodes) {
       const w = node.width || 240;
       const h = node.height || 160;
-      minX = Math.min(minX, node.x);
-      minY = Math.min(minY, node.y);
-      maxX = Math.max(maxX, node.x + w);
-      maxY = Math.max(maxY, node.y + h);
+      if (node.x < minX) minX = node.x;
+      if (node.y < minY) minY = node.y;
+      if (node.x + w > maxX) maxX = node.x + w;
+      if (node.y + h > maxY) maxY = node.y + h;
     }
 
     minX -= padding;
@@ -122,15 +121,21 @@ export const MathUtils = {
     maxX += padding;
     maxY += padding;
 
+    const width = Math.max(1, maxX - minX);
+    const height = Math.max(1, maxY - minY);
+
     return {
-      minX,
-      minY,
-      maxX,
-      maxY,
-      width: Math.max(100, maxX - minX),
-      height: Math.max(100, maxY - minY),
-      centerX: (minX + maxX) / 2,
-      centerY: (minY + maxY) / 2
+      minX, minY, maxX, maxY,
+      width, height,
+      centerX: minX + width / 2,
+      centerY: minY + height / 2
     };
+  },
+
+  /**
+   * Check whether two rectangles overlap (for marquee box selection)
+   */
+  rectsIntersect(a, b) {
+    return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
   }
 };

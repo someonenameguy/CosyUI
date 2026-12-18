@@ -1,72 +1,54 @@
 /**
- * CosyUI - Event Bus
- * Lightweight pub/sub event emitter for decoupled cross-module communication.
+ * CosyUI v2 - Lightweight Pub/Sub Event Bus
+ * Zero dependencies, safe listener isolation, unsubscribe support.
  */
 export class EventBus {
   constructor() {
-    this.listeners = new Map();
+    this._listeners = new Map();
   }
 
-  /**
-   * Subscribe to an event
-   * @param {string} event 
-   * @param {Function} callback 
-   * @returns {Function} Unsubscribe function
-   */
-  on(event, callback) {
-    if (!this.listeners.has(event)) {
-      this.listeners.set(event, new Set());
+  on(event, handler) {
+    if (!this._listeners.has(event)) {
+      this._listeners.set(event, new Set());
     }
-    this.listeners.get(event).add(callback);
-    return () => this.off(event, callback);
+    this._listeners.get(event).add(handler);
+    return () => this.off(event, handler);
   }
 
-  /**
-   * Unsubscribe from an event
-   * @param {string} event 
-   * @param {Function} callback 
-   */
-  off(event, callback) {
-    if (this.listeners.has(event)) {
-      this.listeners.get(event).delete(callback);
-    }
-  }
-
-  /**
-   * Subscribe to an event only once
-   * @param {string} event 
-   * @param {Function} callback 
-   */
-  once(event, callback) {
-    const wrapper = (...args) => {
+  once(event, handler) {
+    const wrapper = (payload) => {
       this.off(event, wrapper);
-      callback(...args);
+      handler(payload);
     };
-    this.on(event, wrapper);
+    return this.on(event, wrapper);
   }
 
-  /**
-   * Emit an event with data
-   * @param {string} event 
-   * @param {*} data 
-   */
-  emit(event, data) {
-    if (this.listeners.has(event)) {
-      for (const callback of this.listeners.get(event)) {
-        try {
-          callback(data);
-        } catch (err) {
-          console.error(`[EventBus] Error in listener for "${event}":`, err);
-        }
+  off(event, handler) {
+    const set = this._listeners.get(event);
+    if (set) {
+      set.delete(handler);
+      if (set.size === 0) this._listeners.delete(event);
+    }
+  }
+
+  emit(event, payload) {
+    const set = this._listeners.get(event);
+    if (!set || set.size === 0) return;
+    for (const handler of Array.from(set)) {
+      try {
+        handler(payload);
+      } catch (err) {
+        console.error(`[EventBus] Error in listener for "${event}":`, err);
       }
     }
   }
 
-  /**
-   * Clear all listeners
-   */
-  clear() {
-    this.listeners.clear();
+  clear(event) {
+    if (event) {
+      this._listeners.delete(event);
+    } else {
+      this._listeners.clear();
+    }
   }
 }
 
