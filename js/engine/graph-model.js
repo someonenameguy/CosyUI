@@ -1,67 +1,56 @@
 /**
- * CosyUI - Graph Data Model
- * Reactive data structures for Nodes, Ports, and Connections with Undo/Redo history.
+ * CosyUI v2 - Graph Data Model
+ * Manages Nodes, Ports, Connections, Variables, Undo/Redo History, and JSON Serialization.
  */
 import { Sanitizer } from '../utils/sanitizer.js';
 import { globalEvents } from '../utils/event-bus.js';
 
 export class Port {
-  constructor(nodeId, name, def, direction) {
-    this.nodeId = nodeId;
+  constructor(name, label, type, direction, defaultValue = null) {
     this.name = name;
-    this.label = def.label || name;
-    this.type = def.type || 'any'; // 'trigger', 'string', 'number', 'boolean', 'array', 'object', 'ui', 'any'
-    this.direction = direction; // 'input' or 'output'
-    this.value = def.default !== undefined ? def.default : null;
+    this.label = label || name;
+    this.type = type || 'any';
+    this.direction = direction; // 'input' | 'output'
+    this.value = defaultValue;
   }
 }
 
-export class Node {
-  constructor(id, type, definition, x = 100, y = 100, properties = {}) {
+export class GraphNode {
+  constructor(id, type, definition, x = 100, y = 100) {
     this.id = id;
     this.type = type;
+    this.definition = definition;
     this.title = definition.title || type;
-    this.category = definition.category || 'general';
     this.x = x;
     this.y = y;
     this.width = definition.width || 240;
-    this.height = definition.height || 160;
+    this.height = definition.height || 140;
     this.collapsed = false;
-    this.definition = definition;
-    
-    // Merge default properties with provided properties
-    this.properties = { ...(definition.defaultProperties || {}), ...properties };
+    this.properties = {};
 
-    // Initialize ports from definition
+    if (definition.properties) {
+      for (const [key, propDef] of Object.entries(definition.properties)) {
+        const defVal = propDef.default;
+        this.properties[key] = Array.isArray(defVal)
+          ? [...defVal]
+          : (defVal && typeof defVal === 'object' ? { ...defVal } : (defVal !== undefined ? defVal : ''));
+      }
+    }
+
     this.inputs = new Map();
     this.outputs = new Map();
 
     if (definition.inputs) {
-      for (const [name, def] of Object.entries(definition.inputs)) {
-        this.inputs.set(name, new Port(this.id, name, def, 'input'));
+      for (const [name, pDef] of Object.entries(definition.inputs)) {
+        this.inputs.set(name, new Port(name, pDef.label, pDef.type, 'input', pDef.default ?? null));
       }
     }
 
     if (definition.outputs) {
-      for (const [name, def] of Object.entries(definition.outputs)) {
-        this.outputs.set(name, new Port(this.id, name, def, 'output'));
+      for (const [name, pDef] of Object.entries(definition.outputs)) {
+        this.outputs.set(name, new Port(name, pDef.label, pDef.type, 'output', pDef.default ?? null));
       }
     }
-
-    // Dynamic runtime state
-    this.state = {};
-  }
-
-  toJSON() {
-    return {
-      id: this.id,
-      type: this.type,
-      title: this.title,
-      x: Math.round(this.x),
-      y: Math.round(this.y),
-      collapsed: this.collapsed,
-      properties: { ...this.properties }
-    };
   }
 }
 
@@ -73,176 +62,173 @@ export class Connection {
     this.toNode = toNode;
     this.toPort = toPort;
   }
-
-  toJSON() {
-    return {
-      id: this.id,
-      fromNode: this.fromNode,
-      fromPort: this.fromPort,
-      toNode: this.toNode,
-      toPort: this.toPort
-    };
-  }
 }
 
 export class GraphModel {
   constructor() {
+    this.metadata = {
+      title: 'Untitled CosyUI Project',
+      description: '',
+      version: '2.0.0',
+      updatedAt: new Date().toISOString()
+    };
     this.nodes = new Map();
     this.connections = new Map();
     this.variables = {};
-    this.metadata = {
-      title: 'CosyUI Project',
-      version: '1.0.0',
-      created: new Date().toISOString()
-    };
-    
-    // History stack for Undo / Redo
-    this.undoStack = [];
-    this.redoStack = [];
-    this.maxHistory = 30;
-    this.isApplyingHistory = false;
+    this.initialVariables = {};
+
+    this.history = [];
+    this.historyIndex = -1;
+    this.maxHistory = 50;
+    this._nodeCounter = 1;
+    this._connCounter = 1;
+    this._suppressHistory = false;
   }
 
-  /**
-   * Save snapshot for undo
-   */
-  pushHistorySnapshot() {
-    if (this.isApplyingHistory) return;
-    const snapshot = JSON.stringify(this.serialize());
-    this.undoStack.push(snapshot);
-    if (this.undoStack.length > this.maxHistory) {
-      this.undoStack.shift();
+  generateNodeId() {
+    let id;
+    do {
+      id = `node_${this._nodeCounter++}`;
+    } while (this.nodes.has(id));
+    return id;
+  }
+
+  generateConnId() {
+    let id;
+    do {
+      id = `conn_${this._connCounter++}`;
+    } while (this.connections.has(id));
+    return id;
+  }
+
+  addNode(type, definition, x = 120, y = 120, customId = null) {
+    if (!definition) return null;
+    const id = customId || this.generateNodeId();
+    const node = new GraphNode(id, type, definition, x, y);
+    this.nodes.set(id, node);
+
+    if (!this._suppressHistory) {
+      this.pushHistorySnapshot();
     }
-    this.redoStack = []; // Clear redo stack on new action
-    globalEvents.emit('graph:changed');
-  }
-
-  undo(nodeRegistry) {
-    if (this.undoStack.length === 0) return false;
-    const current = JSON.stringify(this.serialize());
-    this.redoStack.push(current);
-    const prev = JSON.parse(this.undoStack.pop());
-    this.isApplyingHistory = true;
-    this.deserialize(prev, nodeRegistry);
-    this.isApplyingHistory = false;
-    globalEvents.emit('graph:history_changed');
-    return true;
-  }
-
-  redo(nodeRegistry) {
-    if (this.redoStack.length === 0) return false;
-    const current = JSON.stringify(this.serialize());
-    this.undoStack.push(current);
-    const next = JSON.parse(this.redoStack.pop());
-    this.isApplyingHistory = true;
-    this.deserialize(next, nodeRegistry);
-    this.isApplyingHistory = false;
-    globalEvents.emit('graph:history_changed');
-    return true;
-  }
-
-  /**
-   * Add a node to graph
-   */
-  addNode(type, definition, x = 100, y = 100, properties = {}, id = null) {
-    this.pushHistorySnapshot();
-    const nodeId = id || `node_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
-    const node = new Node(nodeId, type, definition, x, y, properties);
-    this.nodes.set(nodeId, node);
     globalEvents.emit('node:added', node);
+    globalEvents.emit('graph:changed', { reason: 'node_added', nodeId: id });
     return node;
   }
 
-  /**
-   * Remove a node and cleanup all incident connections
-   */
-  removeNode(nodeId) {
-    const node = this.nodes.get(nodeId);
-    if (!node) return false;
-
-    this.pushHistorySnapshot();
-
-    // Remove all connections to or from this node
-    const connsToRemove = [];
-    for (const [id, conn] of this.connections.entries()) {
-      if (conn.fromNode === nodeId || conn.toNode === nodeId) {
-        connsToRemove.push(id);
-      }
+  duplicateNode(nodeId, registry) {
+    const src = this.nodes.get(nodeId);
+    if (!src) return null;
+    const def = registry.get(src.type) || src.definition;
+    const clone = this.addNode(src.type, def, src.x + 36, src.y + 36);
+    if (clone) {
+      clone.title = src.title;
+      clone.collapsed = src.collapsed;
+      clone.properties = JSON.parse(JSON.stringify(src.properties));
+      globalEvents.emit('node:updated', clone);
     }
-    for (const id of connsToRemove) {
-      this.disconnect(id);
+    return clone;
+  }
+
+  removeNode(nodeId) {
+    if (!this.nodes.has(nodeId)) return false;
+
+    // Cascade delete attached connections
+    for (const [connId, conn] of Array.from(this.connections.entries())) {
+      if (conn.fromNode === nodeId || conn.toNode === nodeId) {
+        this.connections.delete(connId);
+        globalEvents.emit('connection:removed', connId);
+      }
     }
 
     this.nodes.delete(nodeId);
+    if (!this._suppressHistory) {
+      this.pushHistorySnapshot();
+    }
     globalEvents.emit('node:removed', nodeId);
+    globalEvents.emit('graph:changed', { reason: 'node_removed', nodeId });
     return true;
   }
 
-  /**
-   * Connect two ports
-   */
+  getPort(nodeId, portName, direction = null) {
+    const node = this.nodes.get(nodeId);
+    if (!node) return null;
+    if (direction === 'input') return node.inputs.get(portName) || null;
+    if (direction === 'output') return node.outputs.get(portName) || null;
+    return node.outputs.get(portName) || node.inputs.get(portName) || null;
+  }
+
   connect(fromNodeId, fromPortName, toNodeId, toPortName) {
-    const fromPort = this.getPort(fromNodeId, fromPortName);
-    const toPort = this.getPort(toNodeId, toPortName);
+    if (fromNodeId === toNodeId) return null;
 
+    const fromNode = this.nodes.get(fromNodeId);
+    const toNode = this.nodes.get(toNodeId);
+    if (!fromNode || !toNode) return null;
+
+    const fromPort = fromNode.outputs.get(fromPortName);
+    const toPort = toNode.inputs.get(toPortName);
     if (!fromPort || !toPort) return null;
-    if (fromNodeId === toNodeId) return null; // Prevent self loops
 
-    // Validate type compatibility
-    if (!Sanitizer.canConnectPorts(fromPort, toPort)) {
-      globalEvents.emit('toast', { type: 'warning', message: `Cannot connect ${fromPort.type} to ${toPort.type}` });
+    if (!Sanitizer.areTypesCompatible(fromPort.type, toPort.type)) {
+      globalEvents.emit('toast', {
+        type: 'warning',
+        message: `Incompatible ports: ${fromPort.type} cannot connect to ${toPort.type}.`
+      });
       return null;
     }
 
-    // Check if input port is already connected (unless it's a trigger port which can have multiple inputs)
+    // Prevent duplicate exact wire
+    for (const existing of this.connections.values()) {
+      if (
+        existing.fromNode === fromNodeId &&
+        existing.fromPort === fromPortName &&
+        existing.toNode === toNodeId &&
+        existing.toPort === toPortName
+      ) {
+        return null;
+      }
+    }
+
+    // For data ports (non-trigger), a single input socket only accepts one source wire: replace existing
     if (toPort.type !== 'trigger') {
-      const existingInput = this.getInputConnection(toNodeId, toPortName);
-      if (existingInput) {
-        this.disconnect(existingInput.id);
+      for (const [cid, existing] of Array.from(this.connections.entries())) {
+        if (existing.toNode === toNodeId && existing.toPort === toPortName) {
+          this.connections.delete(cid);
+          globalEvents.emit('connection:removed', cid);
+        }
       }
     }
 
-    // Check for exact duplicate connection
-    for (const conn of this.connections.values()) {
-      if (conn.fromNode === fromNodeId && conn.fromPort === fromPortName &&
-          conn.toNode === toNodeId && conn.toPort === toPortName) {
-        return conn;
-      }
+    // Warn on cycles for data cables (allow trigger loops guarded by runtime maxTicks)
+    if (fromPort.type !== 'trigger' && Sanitizer.detectCycle(this.connections, fromNodeId, toNodeId)) {
+      globalEvents.emit('toast', {
+        type: 'warning',
+        message: 'Cannot connect data wire: circular dependency detected.'
+      });
+      return null;
     }
 
-    this.pushHistorySnapshot();
-    const connId = `conn_${Date.now()}_${Math.random().toString(36).substr(2, 6)}`;
-    const connection = new Connection(connId, fromNodeId, fromPortName, toNodeId, toPortName);
-    this.connections.set(connId, connection);
+    const conn = new Connection(this.generateConnId(), fromNodeId, fromPortName, toNodeId, toPortName);
+    this.connections.set(conn.id, conn);
 
-    globalEvents.emit('connection:added', connection);
-    return connection;
+    if (!this._suppressHistory) {
+      this.pushHistorySnapshot();
+    }
+    globalEvents.emit('connection:added', conn);
+    globalEvents.emit('graph:changed', { reason: 'connection_added', connId: conn.id });
+    return conn;
   }
 
-  /**
-   * Remove a connection by ID
-   */
   disconnect(connId) {
-    const conn = this.connections.get(connId);
-    if (!conn) return false;
-
+    if (!this.connections.has(connId)) return false;
     this.connections.delete(connId);
+    if (!this._suppressHistory) {
+      this.pushHistorySnapshot();
+    }
     globalEvents.emit('connection:removed', connId);
+    globalEvents.emit('graph:changed', { reason: 'connection_removed', connId });
     return true;
   }
 
-  /**
-   * Get port reference
-   */
-  getPort(nodeId, portName) {
-    const node = this.nodes.get(nodeId);
-    if (!node) return null;
-    return node.inputs.get(portName) || node.outputs.get(portName) || null;
-  }
-
-  /**
-   * Get single input connection for a port
-   */
   getInputConnection(nodeId, portName) {
     for (const conn of this.connections.values()) {
       if (conn.toNode === nodeId && conn.toPort === portName) {
@@ -252,79 +238,259 @@ export class GraphModel {
     return null;
   }
 
-  /**
-   * Get all output connections from a port
-   */
   getOutputConnections(nodeId, portName) {
-    const list = [];
+    const result = [];
     for (const conn of this.connections.values()) {
       if (conn.fromNode === nodeId && conn.fromPort === portName) {
-        list.push(conn);
+        result.push(conn);
       }
     }
-    return list;
+    return result;
   }
 
-  /**
-   * Serialize entire graph to standard JSON
-   */
+  getNodeConnections(nodeId) {
+    const result = [];
+    for (const conn of this.connections.values()) {
+      if (conn.fromNode === nodeId || conn.toNode === nodeId) {
+        result.push(conn);
+      }
+    }
+    return result;
+  }
+
+  resetVariables() {
+    this.variables = JSON.parse(JSON.stringify(this.initialVariables || {}));
+    for (const [name, value] of Object.entries(this.variables)) {
+      globalEvents.emit('variable:changed', { name, value });
+    }
+  }
+
+  clear() {
+    this.nodes.clear();
+    this.connections.clear();
+    this.variables = {};
+    this.initialVariables = {};
+    if (!this._suppressHistory) {
+      this.pushHistorySnapshot();
+    }
+    globalEvents.emit('graph:cleared');
+    globalEvents.emit('graph:changed', { reason: 'cleared' });
+  }
+
   serialize() {
+    const nodesArr = [];
+    for (const node of this.nodes.values()) {
+      nodesArr.push({
+        id: node.id,
+        type: node.type,
+        title: node.title,
+        x: Math.round(node.x),
+        y: Math.round(node.y),
+        width: node.width,
+        collapsed: node.collapsed,
+        properties: JSON.parse(JSON.stringify(node.properties))
+      });
+    }
+
+    const connsArr = [];
+    for (const conn of this.connections.values()) {
+      connsArr.push({
+        id: conn.id,
+        fromNode: conn.fromNode,
+        fromPort: conn.fromPort,
+        toNode: conn.toNode,
+        toPort: conn.toPort
+      });
+    }
+
     return {
-      version: '1.0.0',
-      metadata: { ...this.metadata, updated: new Date().toISOString() },
-      nodes: Array.from(this.nodes.values()).map(n => n.toJSON()),
-      connections: Array.from(this.connections.values()).map(c => c.toJSON()),
-      variables: { ...this.variables }
+      metadata: {
+        ...this.metadata,
+        updatedAt: new Date().toISOString()
+      },
+      variables: JSON.parse(JSON.stringify(this.variables)),
+      nodes: nodesArr,
+      connections: connsArr
     };
   }
 
-  /**
-   * Deserialize graph from JSON
-   */
-  deserialize(data, nodeRegistry) {
-    Sanitizer.validateProjectSchema(data);
-    this.clear(false);
-
-    this.metadata = { ...(data.metadata || {}) };
-    this.variables = { ...(data.variables || {}) };
-
-    // Reconstruct nodes
-    for (const nodeData of (data.nodes || [])) {
-      const def = nodeRegistry.get(nodeData.type) || { title: nodeData.title || nodeData.type };
-      const node = new Node(
-        nodeData.id,
-        nodeData.type,
-        def,
-        nodeData.x,
-        nodeData.y,
-        nodeData.properties || {}
-      );
-      node.collapsed = Boolean(nodeData.collapsed);
-      this.nodes.set(node.id, node);
+  deserialize(data, registry, pushHistory = true) {
+    if (!data || typeof data !== 'object') {
+      throw new Error('Invalid project data.');
     }
 
-    // Reconstruct connections
-    for (const connData of (data.connections || [])) {
-      const conn = new Connection(
-        connData.id,
-        connData.fromNode,
-        connData.fromPort,
-        connData.toNode,
-        connData.toPort
-      );
-      this.connections.set(conn.id, conn);
+    this._suppressHistory = true;
+    try {
+      this.nodes.clear();
+      this.connections.clear();
+      this.metadata = {
+        title: data.metadata?.title || 'Untitled Project',
+        description: data.metadata?.description || '',
+        version: data.metadata?.version || '2.0.0',
+        updatedAt: data.metadata?.updatedAt || new Date().toISOString()
+      };
+      this.variables = data.variables ? JSON.parse(JSON.stringify(data.variables)) : {};
+      this.initialVariables = JSON.parse(JSON.stringify(this.variables));
+
+      let maxNodeNum = 1;
+      for (const nData of (data.nodes || [])) {
+        const def = registry.get(nData.type);
+        if (!def) {
+          console.warn(`[GraphModel] Unknown node type "${nData.type}" skipped.`);
+          continue;
+        }
+        const node = new GraphNode(nData.id, nData.type, def, nData.x ?? 100, nData.y ?? 100);
+        if (nData.title) node.title = nData.title;
+        if (nData.width) node.width = nData.width;
+        if (nData.collapsed) node.collapsed = Boolean(nData.collapsed);
+        if (nData.properties) {
+          node.properties = { ...node.properties, ...JSON.parse(JSON.stringify(nData.properties)) };
+        }
+        this.nodes.set(node.id, node);
+
+        const match = /^node_(\d+)$/.exec(node.id);
+        if (match) maxNodeNum = Math.max(maxNodeNum, parseInt(match[1], 10) + 1);
+      }
+      this._nodeCounter = maxNodeNum;
+
+      let maxConnNum = 1;
+      for (const cData of (data.connections || [])) {
+        if (!this.nodes.has(cData.fromNode) || !this.nodes.has(cData.toNode)) continue;
+        const conn = new Connection(
+          cData.id || this.generateConnId(),
+          cData.fromNode,
+          cData.fromPort,
+          cData.toNode,
+          cData.toPort
+        );
+        this.connections.set(conn.id, conn);
+        const match = /^conn_(\d+)$/.exec(conn.id);
+        if (match) maxConnNum = Math.max(maxConnNum, parseInt(match[1], 10) + 1);
+      }
+      this._connCounter = maxConnNum;
+    } finally {
+      this._suppressHistory = false;
     }
 
-    globalEvents.emit('graph:deserialized', this);
+    if (pushHistory) {
+      this.history = [];
+      this.historyIndex = -1;
+      this.pushHistorySnapshot();
+    }
+
+    globalEvents.emit('graph:deserialized', data);
+    globalEvents.emit('graph:changed', { reason: 'deserialized' });
+  }
+
+  pushHistorySnapshot() {
+    if (this._suppressHistory) return;
+    const snap = JSON.stringify(this.serialize());
+    if (this.historyIndex >= 0 && this.history[this.historyIndex] === snap) {
+      return;
+    }
+    this.history = this.history.slice(0, this.historyIndex + 1);
+    this.history.push(snap);
+    if (this.history.length > this.maxHistory) {
+      this.history.shift();
+    }
+    this.historyIndex = this.history.length - 1;
+    globalEvents.emit('history:changed', {
+      canUndo: this.canUndo(),
+      canRedo: this.canRedo()
+    });
+  }
+
+  canUndo() {
+    return this.historyIndex > 0;
+  }
+
+  canRedo() {
+    return this.historyIndex >= 0 && this.historyIndex < this.history.length - 1;
+  }
+
+  undo(registry) {
+    if (!this.canUndo()) return false;
+    this.historyIndex--;
+    const data = JSON.parse(this.history[this.historyIndex]);
+    this.deserialize(data, registry, false);
+    globalEvents.emit('history:changed', { canUndo: this.canUndo(), canRedo: this.canRedo() });
+    return true;
+  }
+
+  redo(registry) {
+    if (!this.canRedo()) return false;
+    this.historyIndex++;
+    const data = JSON.parse(this.history[this.historyIndex]);
+    this.deserialize(data, registry, false);
+    globalEvents.emit('history:changed', { canUndo: this.canUndo(), canRedo: this.canRedo() });
+    return true;
   }
 
   /**
-   * Clear all nodes and connections
+   * Auto-arrange nodes cleanly in topological columns (left-to-right)
    */
-  clear(pushHistory = true) {
-    if (pushHistory) this.pushHistorySnapshot();
-    this.connections.clear();
-    this.nodes.clear();
-    globalEvents.emit('graph:cleared');
+  autoLayout() {
+    const nodes = Array.from(this.nodes.values());
+    if (nodes.length === 0) return;
+
+    const inDegree = new Map();
+    const outEdges = new Map();
+    for (const n of nodes) {
+      inDegree.set(n.id, 0);
+      outEdges.set(n.id, []);
+    }
+    for (const c of this.connections.values()) {
+      if (outEdges.has(c.fromNode) && inDegree.has(c.toNode)) {
+        outEdges.get(c.fromNode).push(c.toNode);
+        inDegree.set(c.toNode, inDegree.get(c.toNode) + 1);
+      }
+    }
+
+    const levels = new Map();
+    const queue = [];
+    for (const [id, deg] of inDegree.entries()) {
+      if (deg === 0) {
+        levels.set(id, 0);
+        queue.push(id);
+      }
+    }
+
+    // Handle cycles or disconnected components
+    while (queue.length > 0) {
+      const curr = queue.shift();
+      const lvl = levels.get(curr) || 0;
+      for (const next of outEdges.get(curr) || []) {
+        const nextLvl = Math.max(levels.get(next) || 0, lvl + 1);
+        levels.set(next, nextLvl);
+        inDegree.set(next, inDegree.get(next) - 1);
+        if (inDegree.get(next) === 0) {
+          queue.push(next);
+        }
+      }
+    }
+
+    for (const n of nodes) {
+      if (!levels.has(n.id)) levels.set(n.id, 0);
+    }
+
+    const columns = new Map();
+    for (const n of nodes) {
+      const col = levels.get(n.id);
+      if (!columns.has(col)) columns.set(col, []);
+      columns.get(col).push(n);
+    }
+
+    const colSpacing = 340;
+    const rowSpacing = 220;
+    for (const [col, colNodes] of Array.from(columns.entries()).sort((a, b) => a[0] - b[0])) {
+      colNodes.forEach((n, idx) => {
+        n.x = 60 + col * colSpacing;
+        n.y = 60 + idx * rowSpacing;
+      });
+    }
+
+    this.pushHistorySnapshot();
+    globalEvents.emit('graph:deserialized', this.serialize());
+    globalEvents.emit('graph:changed', { reason: 'auto_layout' });
   }
 }

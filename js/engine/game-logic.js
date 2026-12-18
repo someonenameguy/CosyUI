@@ -1,139 +1,139 @@
 /**
- * CosyUI - Game Logic & Workflow Mechanics Engine
- * Tabletop dice roller, reactive variable store, inventory manager, and state machine.
+ * CosyUI v2 - Game & Workflow Logic Engine
+ * Polyhedral RPG dice parser, condition evaluator, conversation memory, and text/math ops.
  */
-import { globalEvents } from '../utils/event-bus.js';
-
-export class GameLogicEngine {
+export const GameLogicEngine = {
   /**
-   * Seedable Mulberry32 Pseudo-Random Number Generator
+   * Parse and roll tabletop dice notation:
+   * Supports: 1d20, 3d6+4, 2d20kh1 (advantage), 2d20kl1 (disadvantage), 4d6kh3, d100-5
    */
-  static mulberry32(seed) {
-    return function() {
-      let t = seed += 0x6D2B79F5;
-      t = Math.imul(t ^ t >>> 15, t | 1);
-      t ^= t + Math.imul(t ^ t >>> 7, t | 61);
-      return ((t ^ t >>> 14) >>> 0) / 4294967296;
-    };
-  }
-
-  /**
-   * Polyhedral RPG Dice Notation Parser & Roller
-   * Supports: "1d20+5", "3d6-2", "2d20kh1" (advantage), "2d20kl1" (disadvantage), "1d100"
-   */
-  static rollDice(notation = '1d20', seed = null) {
-    const rng = seed !== null ? this.mulberry32(seed) : Math.random;
-    const clean = notation.replace(/\s+/g, '').toLowerCase();
-
-    // Regex for: count d sides (kh1|kl1)? (+|- mod)?
-    const regex = /^(\d+)?d(\d+)(?:(kh|kl)(\d+)?)?([+-]\d+)?$/;
-    const match = clean.match(regex);
+  rollDice(expression = '1d20') {
+    const clean = String(expression || '1d20').trim().toLowerCase().replace(/\s+/g, '');
+    const regex = /^(\d*)d(\d+)(k[hl]\d+)?([+-]\d+)?$/;
+    const match = regex.exec(clean);
 
     if (!match) {
-      // Fallback: parse single integer
-      const simple = parseInt(clean, 10);
-      return { total: isNaN(simple) ? 0 : simple, rolls: [], modifier: 0, notation };
+      const roll = Math.floor(Math.random() * 20) + 1;
+      return {
+        expression: clean || '1d20',
+        rolls: [roll],
+        kept: [roll],
+        modifier: 0,
+        total: roll,
+        isCrit: roll === 20,
+        isFumble: roll === 1,
+        summary: `Rolled 1d20: [${roll}] = ${roll}`
+      };
     }
 
-    const count = parseInt(match[1] || '1', 10);
-    const sides = parseInt(match[2], 10);
-    const keepType = match[3]; // 'kh' or 'kl'
-    const keepCount = match[4] ? parseInt(match[4], 10) : 1;
-    const modifier = match[5] ? parseInt(match[5], 10) : 0;
+    const count = Math.min(100, Math.max(1, match[1] ? parseInt(match[1], 10) : 1));
+    const sides = Math.min(1000, Math.max(2, parseInt(match[2], 10)));
+    const keepStr = match[3] || '';
+    const modifier = match[4] ? parseInt(match[4], 10) : 0;
 
     const rolls = [];
     for (let i = 0; i < count; i++) {
-      const roll = Math.floor(rng() * sides) + 1;
-      rolls.push(roll);
+      rolls.push(Math.floor(Math.random() * sides) + 1);
     }
 
-    let keptRolls = [...rolls];
-    if (keepType === 'kh') {
-      keptRolls.sort((a, b) => b - a);
-      keptRolls = keptRolls.slice(0, keepCount);
-    } else if (keepType === 'kl') {
-      keptRolls.sort((a, b) => a - b);
-      keptRolls = keptRolls.slice(0, keepCount);
+    let kept = [...rolls];
+    if (keepStr) {
+      const keepType = keepStr[1]; // 'h' or 'l'
+      const keepCount = Math.min(count, Math.max(1, parseInt(keepStr.slice(2), 10) || 1));
+      const sorted = [...rolls].sort((a, b) => (keepType === 'h' ? b - a : a - b));
+      kept = sorted.slice(0, keepCount);
     }
 
-    const sum = keptRolls.reduce((acc, r) => acc + r, 0);
+    const sum = kept.reduce((acc, v) => acc + v, 0);
     const total = sum + modifier;
-
-    const isNat20 = sides === 20 && count === 1 && rolls[0] === 20;
-    const isNat1 = sides === 20 && count === 1 && rolls[0] === 1;
+    const modDisplay = modifier > 0 ? `+${modifier}` : (modifier < 0 ? `${modifier}` : '');
+    const isCrit = sides === 20 && kept.includes(20);
+    const isFumble = sides === 20 && kept.every(v => v === 1);
 
     return {
-      notation,
-      total,
+      expression: clean,
       rolls,
-      keptRolls,
+      kept,
       modifier,
-      isCrit: isNat20,
-      isFumble: isNat1
+      total,
+      isCrit,
+      isFumble,
+      summary: `Rolled ${clean}: [${rolls.join(', ')}]${keepStr ? ` -> kept [${kept.join(', ')}]` : ''}${modDisplay} = ${total}`
     };
-  }
+  },
 
   /**
-   * Evaluate Conditional Branching
+   * Evaluate comparison conditions between two values
    */
-  static evaluateCondition(left, operator, right) {
-    const l = left;
-    const r = right;
+  evaluateCondition(left, operator, right) {
+    const numA = Number(left);
+    const numB = Number(right);
+    const bothNumeric =
+      left !== '' && right !== '' &&
+      left !== null && right !== null &&
+      !Number.isNaN(numA) && !Number.isNaN(numB);
 
     switch (operator) {
       case '==':
-      case 'equals':
-        return String(l) === String(r);
+        return bothNumeric ? numA === numB : String(left) === String(right);
       case '!=':
-      case 'not_equals':
-        return String(l) !== String(r);
+        return bothNumeric ? numA !== numB : String(left) !== String(right);
       case '>':
-        return Number(l) > Number(r);
+        return bothNumeric ? numA > numB : String(left) > String(right);
       case '>=':
-        return Number(l) >= Number(r);
+        return bothNumeric ? numA >= numB : String(left) >= String(right);
       case '<':
-        return Number(l) < Number(r);
+        return bothNumeric ? numA < numB : String(left) < String(right);
       case '<=':
-        return Number(l) <= Number(r);
+        return bothNumeric ? numA <= numB : String(left) <= String(right);
       case 'contains':
-        if (Array.isArray(l)) return l.includes(r);
-        return String(l).toLowerCase().includes(String(r).toLowerCase());
+        return String(left ?? '').toLowerCase().includes(String(right ?? '').toLowerCase());
       case 'not_contains':
-        if (Array.isArray(l)) return !l.includes(r);
-        return !String(l).toLowerCase().includes(String(r).toLowerCase());
-      case 'starts_with':
-        return String(l).toLowerCase().startsWith(String(r).toLowerCase());
-      case 'ends_with':
-        return String(l).toLowerCase().endsWith(String(r).toLowerCase());
-      case 'is_empty':
-        return l === null || l === undefined || l === '' || (Array.isArray(l) && l.length === 0);
-      case 'is_not_empty':
-        return l !== null && l !== undefined && l !== '' && (!Array.isArray(l) || l.length > 0);
+        return !String(left ?? '').toLowerCase().includes(String(right ?? '').toLowerCase());
       case 'regex_match':
         try {
-          return new RegExp(String(r), 'i').test(String(l));
+          return new RegExp(String(right ?? ''), 'i').test(String(left ?? ''));
         } catch {
           return false;
         }
       default:
-        return Boolean(l);
+        return false;
+    }
+  }
+};
+
+/**
+ * Sliding-window conversation memory buffer
+ */
+export class ConversationMemory {
+  constructor(maxMessages = 16) {
+    this.maxMessages = Math.max(1, maxMessages);
+    this.messages = [];
+  }
+
+  add(role, content) {
+    if (!content) return;
+    this.messages.push({
+      role: role || 'user',
+      content: String(content),
+      timestamp: Date.now()
+    });
+    if (this.messages.length > this.maxMessages) {
+      this.messages = this.messages.slice(-this.maxMessages);
     }
   }
 
-  /**
-   * Sliding Window Conversation Memory Manager
-   */
-  static updateSlidingMemory(history, newRole, newContent, maxTurns = 10, systemPrompt = '') {
-    const list = Array.isArray(history) ? [...history] : [];
-    list.push({ role: newRole, content: newContent, timestamp: Date.now() });
+  getHistory() {
+    return this.messages.map(({ role, content }) => ({ role, content }));
+  }
 
-    // Keep system prompt if present, plus last maxTurns entries
-    const nonSystem = list.filter(m => m.role !== 'system');
-    const trimmed = nonSystem.slice(-maxTurns);
+  formatTranscript() {
+    return this.messages
+      .map(m => `${m.role === 'assistant' ? 'Assistant' : 'User'}: ${m.content}`)
+      .join('\n\n');
+  }
 
-    if (systemPrompt) {
-      return [{ role: 'system', content: systemPrompt }, ...trimmed];
-    }
-    return trimmed;
+  clear() {
+    this.messages = [];
   }
 }

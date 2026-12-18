@@ -1,349 +1,352 @@
 /**
- * CosyUI - Starter Project Templates
- * Pre-configured interactive games and workflows with LLM integration and dynamic UI.
+ * CosyUI v2 - Starter Templates
+ * 4 complete, non-overlapping, immediately playable templates with natural top-to-bottom Player UI ordering.
  */
-
 export const ProjectTemplates = {
-
-  // ==========================================
-  // TEMPLATE 1: FANTASY RPG WITH DICE & INVENTORY
-  // ==========================================
   template_rpg: {
     metadata: {
-      title: 'Fantasy RPG with Dice & Inventory',
-      description: 'Interactive dungeon crawl with tabletop D20 checks, dynamic health, inventory loot, and LLM GM narration.',
-      created: new Date().toISOString()
+      title: 'Fantasy RPG Adventure',
+      description: 'Tabletop RPG with custom parchment theme, HP bar, HUD, dice rolls, inventory, and LLM Dungeon Master.',
+      version: '2.0.0'
     },
     variables: {
       hp: 85,
       gold: 40,
-      inventory: ['Torch', 'Iron Shortsword', 'Health Potion']
+      turn: 1,
+      inventory: ['Iron Sword', 'Health Potion', 'Ancient Torch']
     },
     nodes: [
       {
-        id: 'node_start',
-        type: 'core.start',
-        title: 'Start Adventure',
-        x: 60,
-        y: 80,
-        properties: { label: 'Game Start' }
+        id: 'node_1',
+        type: 'ui.theme',
+        title: 'UI Theme & Layout',
+        x: 48, y: 48, width: 255,
+        properties: { theme: 'parchment', accentColor: '#e5a93c', fontStyle: 'serif', layout: 'stack' }
       },
       {
-        id: 'node_dice',
-        type: 'game.dice',
-        title: 'Attack Roll (D20)',
-        x: 320,
-        y: 80,
-        properties: { notation: '1d20+3' }
+        id: 'node_2',
+        type: 'ui.header',
+        title: 'UI Header Banner',
+        x: 368, y: 48, width: 255,
+        properties: { title: 'The Sunken Sanctum', subtitle: 'Node-Powered LLM Tabletop RPG', badge: 'Encounter' }
       },
       {
-        id: 'node_branch',
-        type: 'core.branch',
-        title: 'Check Success (DC 14)',
-        x: 630,
-        y: 80,
-        properties: { operator: '>=', compareValue: '14' }
-      },
-      {
-        id: 'node_llm_win',
-        type: 'llm.mock',
-        title: 'Victory Narration',
-        x: 950,
-        y: 20,
-        properties: { persona: 'dungeon_master' }
-      },
-      {
-        id: 'node_llm_fail',
-        type: 'llm.mock',
-        title: 'Defeat Narration',
-        x: 950,
-        y: 280,
-        properties: { persona: 'dungeon_master' }
-      },
-      {
-        id: 'node_ui_story',
-        type: 'ui.story',
-        title: 'UI Story Box',
-        x: 1300,
-        y: 80,
-        properties: {
-          title: 'The Catacombs of Azgarth',
-          text: 'You kick open the ancient moss-covered tomb doors. A shadowed guardian lunges with glowing runes!'
-        }
-      },
-      {
-        id: 'node_ui_hp',
+        id: 'node_3',
         type: 'ui.stat_bar',
-        title: 'UI Health Bar',
-        x: 60,
-        y: 340,
+        title: 'Health Bar',
+        x: 48, y: 400, width: 255,
+        properties: { label: 'Health Points', variableName: 'hp', value: 85, max: 100, style: 'hp' }
+      },
+      {
+        id: 'node_4',
+        type: 'ui.variable_display',
+        title: 'Hero HUD',
+        x: 48, y: 800, width: 255,
+        properties: { title: 'Character Status', variables: 'gold, turn' }
+      },
+      {
+        id: 'node_5',
+        type: 'ui.story',
+        title: 'Adventure Chronicle',
+        x: 1120, y: 460, width: 270,
         properties: {
-          label: 'Hero Health (HP)',
-          variableName: 'hp',
-          value: 85,
-          max: 100,
-          style: 'hp'
+          title: 'Dungeon Master',
+          text: 'Torchlight flickers across the **Sunken Sanctum**. An obsidian guardian blocks the vaulted doorway, its runes pulsing faintly.\n\n*Pick an action below or use an item from your pack!*',
+          appendMode: false
         }
       },
       {
-        id: 'node_ui_inv',
-        type: 'ui.inventory',
-        title: 'UI Inventory',
-        x: 360,
-        y: 340,
-        properties: {
-          title: 'Backpack Inventory',
-          variableName: 'inventory'
-        }
-      },
-      {
-        id: 'node_ui_choices',
+        id: 'node_6',
         type: 'ui.choice_buttons',
-        title: 'UI Action Choices',
-        x: 680,
-        y: 340,
+        title: 'Player Choices',
+        x: 368, y: 520, width: 265,
         properties: {
-          choice1: 'Strike with Iron Shortsword (Roll Attack)',
-          choice2: 'Drink Health Potion (+20 HP)',
-          choice3: 'Cast Illuminating Ward'
+          title: 'Choose Your Move',
+          choices: ['Strike the obsidian guardian', 'Inspect the glowing altar runes', 'Cast a protective ward']
         }
       },
       {
-        id: 'node_ui_chat',
-        type: 'ui.chatbox',
-        title: 'UI Companion Chat',
-        x: 1020,
-        y: 450,
+        id: 'node_7',
+        type: 'ui.inventory',
+        title: 'Adventurer Pack',
+        x: 368, y: 864, width: 265,
+        properties: { title: 'Inventory (Click to Use)', variableName: 'inventory', items: ['Iron Sword', 'Health Potion', 'Ancient Torch'] }
+      },
+      {
+        id: 'node_8',
+        type: 'game.dice',
+        title: 'D20 Skill Check',
+        x: 720, y: 48, width: 245,
+        properties: { formula: '1d20+2' }
+      },
+      {
+        id: 'node_9',
+        type: 'llm.prompt',
+        title: 'DM Prompt Builder',
+        x: 720, y: 288, width: 275,
         properties: {
-          title: 'Gwyn the Rogue Companion',
-          welcomeMessage: 'Watch your step, friend. The stones in this tomb were placed to keep things in... not out.'
+          template: 'Player action: {{a}}\nDice check: {{b}}\nCurrent HP: {{var.hp}}, Gold: {{var.gold}}\nNarrate the dramatic outcome.'
         }
+      },
+      {
+        id: 'node_10',
+        type: 'llm.universal',
+        title: 'Dungeon Master LLM',
+        x: 720, y: 560, width: 300,
+        properties: {
+          provider: 'default',
+          model: 'gpt-4o-mini',
+          temperature: 0.8,
+          systemPrompt: 'You are a vivid fantasy RPG Dungeon Master. Respond in 2 concise paragraphs with markdown.'
+        }
+      },
+      {
+        id: 'node_11',
+        type: 'game.var_set',
+        title: 'Advance Turn',
+        x: 1120, y: 840, width: 255,
+        properties: { name: 'turn', operation: 'add', amount: '1' }
+      },
+      {
+        id: 'node_12',
+        type: 'game.var_set',
+        title: 'Heal on Item Use',
+        x: 720, y: 980, width: 255,
+        properties: { name: 'hp', operation: 'add', amount: '15' }
       }
     ],
     connections: [
-      { id: 'c1', fromNode: 'node_start', fromPort: 'trigger', toNode: 'node_dice', toPort: 'trigger' },
-      { id: 'c2', fromNode: 'node_dice', fromPort: 'onRoll', toNode: 'node_branch', toPort: 'trigger' },
-      { id: 'c3', fromNode: 'node_dice', fromPort: 'total', toNode: 'node_branch', toPort: 'left' },
-      { id: 'c4', fromNode: 'node_branch', fromPort: 'onTrue', toNode: 'node_llm_win', toPort: 'trigger' },
-      { id: 'c5', fromNode: 'node_branch', fromPort: 'onFalse', toNode: 'node_llm_fail', toPort: 'trigger' },
-      { id: 'c6', fromNode: 'node_dice', fromPort: 'rollText', toNode: 'node_llm_win', toPort: 'context' },
-      { id: 'c7', fromNode: 'node_dice', fromPort: 'rollText', toNode: 'node_llm_fail', toPort: 'context' },
-      { id: 'c8', fromNode: 'node_llm_win', fromPort: 'trigger', toNode: 'node_ui_story', toPort: 'trigger' },
-      { id: 'c9', fromNode: 'node_llm_win', fromPort: 'narrative', toNode: 'node_ui_story', toPort: 'text' },
-      { id: 'c10', fromNode: 'node_llm_fail', fromPort: 'trigger', toNode: 'node_ui_story', toPort: 'trigger' },
-      { id: 'c11', fromNode: 'node_llm_fail', fromPort: 'narrative', toNode: 'node_ui_story', toPort: 'text' }
+      { id: 'conn_1', fromNode: 'node_6', fromPort: 'onSelect', toNode: 'node_8', toPort: 'trigger' },
+      { id: 'conn_2', fromNode: 'node_6', fromPort: 'selected', toNode: 'node_9', toPort: 'a' },
+      { id: 'conn_3', fromNode: 'node_8', fromPort: 'summary', toNode: 'node_9', toPort: 'b' },
+      { id: 'conn_4', fromNode: 'node_8', fromPort: 'trigger', toNode: 'node_10', toPort: 'trigger' },
+      { id: 'conn_5', fromNode: 'node_9', fromPort: 'prompt', toNode: 'node_10', toPort: 'prompt' },
+      { id: 'conn_6', fromNode: 'node_10', fromPort: 'onComplete', toNode: 'node_5', toPort: 'trigger' },
+      { id: 'conn_7', fromNode: 'node_10', fromPort: 'text', toNode: 'node_5', toPort: 'text' },
+      { id: 'conn_8', fromNode: 'node_5', fromPort: 'trigger', toNode: 'node_11', toPort: 'trigger' },
+      { id: 'conn_9', fromNode: 'node_7', fromPort: 'onUse', toNode: 'node_12', toPort: 'trigger' }
     ]
   },
 
-  // ==========================================
-  // TEMPLATE 2: MULTI-AGENT AI DEBATE
-  // ==========================================
+  template_chat: {
+    metadata: {
+      title: 'AI Chat Studio + Memory',
+      description: 'Clean streaming LLM chat interface with conversation memory and custom system prompt.',
+      version: '2.0.0'
+    },
+    variables: {},
+    nodes: [
+      {
+        id: 'node_1',
+        type: 'ui.theme',
+        title: 'UI Theme & Layout',
+        x: 48, y: 48, width: 255,
+        properties: { theme: 'cosy-dark', accentColor: '#8b5cf6', fontStyle: 'sans', layout: 'stack' }
+      },
+      {
+        id: 'node_2',
+        type: 'ui.header',
+        title: 'Studio Header',
+        x: 368, y: 48, width: 260,
+        properties: { title: 'Cosy Chat Studio', subtitle: 'Streaming LLM Pipeline with Sliding Memory', badge: 'Live' }
+      },
+      {
+        id: 'node_3',
+        type: 'ui.chatbox',
+        title: 'Interactive Chat',
+        x: 368, y: 368, width: 270,
+        properties: {
+          title: 'Assistant',
+          welcomeMessage: 'Welcome to **Cosy Chat Studio**! Ask me anything to test your connected LLM pipeline.',
+          placeholder: 'Ask a question or give a prompt...'
+        }
+      },
+      {
+        id: 'node_4',
+        type: 'llm.universal',
+        title: 'Universal LLM',
+        x: 720, y: 48, width: 300,
+        properties: {
+          provider: 'default',
+          model: 'gpt-4o-mini',
+          temperature: 0.7,
+          systemPrompt: 'You are a helpful, clear, and friendly AI assistant.'
+        }
+      },
+      {
+        id: 'node_5',
+        type: 'llm.memory',
+        title: 'Conversation Memory',
+        x: 720, y: 512, width: 265,
+        properties: { maxMessages: 16 }
+      }
+    ],
+    connections: [
+      { id: 'conn_1', fromNode: 'node_3', fromPort: 'onMessage', toNode: 'node_4', toPort: 'trigger' },
+      { id: 'conn_2', fromNode: 'node_3', fromPort: 'message', toNode: 'node_4', toPort: 'prompt' },
+      { id: 'conn_3', fromNode: 'node_5', fromPort: 'history', toNode: 'node_4', toPort: 'history' },
+      { id: 'conn_4', fromNode: 'node_4', fromPort: 'onComplete', toNode: 'node_3', toPort: 'trigger' },
+      { id: 'conn_5', fromNode: 'node_4', fromPort: 'text', toNode: 'node_3', toPort: 'reply' },
+      { id: 'conn_6', fromNode: 'node_4', fromPort: 'onComplete', toNode: 'node_5', toPort: 'trigger' },
+      { id: 'conn_7', fromNode: 'node_3', fromPort: 'message', toNode: 'node_5', toPort: 'userMsg' },
+      { id: 'conn_8', fromNode: 'node_4', fromPort: 'text', toNode: 'node_5', toPort: 'assistantMsg' }
+    ]
+  },
+
   template_debate: {
     metadata: {
-      title: 'Multi-Agent AI Debate Council',
-      description: 'Two opposing AI personas argue an ethical thesis, synthesized by an AI Moderator.',
-      created: new Date().toISOString()
+      title: 'Multi-Agent AI Debate',
+      description: 'Two AI agents (Pro & Con) debate any topic entered in the UI, followed by a Moderator synthesis.',
+      version: '2.0.0'
     },
-    variables: {
-      topic: 'Should artificial intelligence develop consciousness?',
-      round: 1
-    },
+    variables: { topic: 'Are visual node editors better than code for AI workflows?' },
     nodes: [
       {
-        id: 'deb_start',
-        type: 'core.start',
-        title: 'Commence Debate',
-        x: 60,
-        y: 100,
-        properties: { label: 'Start Round 1' }
+        id: 'node_1',
+        type: 'ui.theme',
+        title: 'UI Theme',
+        x: 48, y: 48, width: 250,
+        properties: { theme: 'emerald', accentColor: '#10b981', fontStyle: 'sans', layout: 'stack' }
       },
       {
-        id: 'deb_agent1',
+        id: 'node_2',
+        type: 'ui.header',
+        title: 'Arena Banner',
+        x: 368, y: 48, width: 260,
+        properties: { title: 'AI Debate Arena', subtitle: 'Pro Agent → Con Agent → Moderator', badge: 'Multi-Agent' }
+      },
+      {
+        id: 'node_3',
+        type: 'ui.input_form',
+        title: 'Debate Topic Input',
+        x: 368, y: 368, width: 260,
+        properties: { label: 'Enter a Debate Topic', placeholder: 'e.g. Should AI run locally?', buttonText: 'Start Debate' }
+      },
+      {
+        id: 'node_4',
         type: 'llm.mock',
-        title: 'Agent Alpha (Accelerationist)',
-        x: 340,
-        y: 50,
+        title: 'Agent A (Advocate)',
+        x: 704, y: 48, width: 260,
+        properties: { persona: 'debate_pro' }
+      },
+      {
+        id: 'node_5',
+        type: 'llm.mock',
+        title: 'Agent B (Skeptic)',
+        x: 704, y: 320, width: 260,
+        properties: { persona: 'debate_con' }
+      },
+      {
+        id: 'node_6',
+        type: 'llm.mock',
+        title: 'Moderator',
+        x: 704, y: 592, width: 260,
         properties: { persona: 'debate_moderator' }
       },
       {
-        id: 'deb_agent2',
-        type: 'llm.mock',
-        title: 'Agent Beta (Humanist)',
-        x: 680,
-        y: 50,
-        properties: { persona: 'debate_moderator' }
-      },
-      {
-        id: 'deb_story',
+        id: 'node_7',
         type: 'ui.story',
-        title: 'UI Debate Stage',
-        x: 1020,
-        y: 100,
+        title: 'Debate Transcript',
+        x: 1056, y: 464, width: 270,
         properties: {
-          title: 'The Great AI Consciousness Debate',
-          text: 'The Council gathers. Today\'s Topic: Should artificial intelligence be granted moral status and autonomy?'
-        }
-      },
-      {
-        id: 'deb_chat',
-        type: 'ui.chatbox',
-        title: 'UI Audience Interventions',
-        x: 340,
-        y: 350,
-        properties: {
-          title: 'Audience Mic',
-          welcomeMessage: 'Pose a rebuttal or challenge to the debaters!'
+          title: 'Live Debate Transcript',
+          text: 'Enter any topic above and click **Start Debate** to watch 3 chained AI agents respond in sequence!',
+          appendMode: true
         }
       }
     ],
     connections: [
-      { id: 'dc1', fromNode: 'deb_start', fromPort: 'trigger', toNode: 'deb_agent1', toPort: 'trigger' },
-      { id: 'dc2', fromNode: 'deb_agent1', fromPort: 'trigger', toNode: 'deb_agent2', toPort: 'trigger' },
-      { id: 'dc3', fromNode: 'deb_agent2', fromPort: 'trigger', toNode: 'deb_story', toPort: 'trigger' },
-      { id: 'dc4', fromNode: 'deb_agent2', fromPort: 'narrative', toNode: 'deb_story', toPort: 'text' }
+      { id: 'conn_1', fromNode: 'node_3', fromPort: 'onSubmit', toNode: 'node_4', toPort: 'trigger' },
+      { id: 'conn_2', fromNode: 'node_3', fromPort: 'value', toNode: 'node_4', toPort: 'context' },
+      { id: 'conn_3', fromNode: 'node_4', fromPort: 'trigger', toNode: 'node_7', toPort: 'trigger' },
+      { id: 'conn_4', fromNode: 'node_4', fromPort: 'narrative', toNode: 'node_7', toPort: 'text' },
+      { id: 'conn_5', fromNode: 'node_4', fromPort: 'trigger', toNode: 'node_5', toPort: 'trigger' },
+      { id: 'conn_6', fromNode: 'node_4', fromPort: 'narrative', toNode: 'node_5', toPort: 'context' },
+      { id: 'conn_7', fromNode: 'node_5', fromPort: 'trigger', toNode: 'node_7', toPort: 'trigger' },
+      { id: 'conn_8', fromNode: 'node_5', fromPort: 'narrative', toNode: 'node_7', toPort: 'text' },
+      { id: 'conn_9', fromNode: 'node_5', fromPort: 'trigger', toNode: 'node_6', toPort: 'trigger' },
+      { id: 'conn_10', fromNode: 'node_5', fromPort: 'narrative', toNode: 'node_6', toPort: 'context' },
+      { id: 'conn_11', fromNode: 'node_6', fromPort: 'trigger', toNode: 'node_7', toPort: 'trigger' },
+      { id: 'conn_12', fromNode: 'node_6', fromPort: 'narrative', toNode: 'node_7', toPort: 'text' }
     ]
   },
 
-  // ==========================================
-  // TEMPLATE 3: CUSTOMER SUPPORT WITH GUARDRAILS
-  // ==========================================
-  template_support: {
-    metadata: {
-      title: 'Customer Support with Guardrails',
-      description: 'Intelligent support bot with sentiment detection, knowledge injection, and safe response handling.',
-      created: new Date().toISOString()
-    },
-    variables: {
-      satisfaction: 90
-    },
-    nodes: [
-      {
-        id: 'sup_chat',
-        type: 'ui.chatbox',
-        title: 'UI Customer Chat',
-        x: 80,
-        y: 120,
-        properties: {
-          title: 'Acme Support Helpdesk',
-          welcomeMessage: 'Hello! How can our automated support desk assist you today?'
-        }
-      },
-      {
-        id: 'sup_filter',
-        type: 'core.switch',
-        title: 'Sentiment & Issue Filter',
-        x: 420,
-        y: 120,
-        properties: { pattern1: 'refund', pattern2: 'broken' }
-      },
-      {
-        id: 'sup_llm',
-        type: 'llm.mock',
-        title: 'Support AI Specialist',
-        x: 750,
-        y: 120,
-        properties: { persona: 'customer_agent' }
-      },
-      {
-        id: 'sup_satisfaction',
-        type: 'ui.stat_bar',
-        title: 'Customer Satisfaction',
-        x: 80,
-        y: 400,
-        properties: {
-          label: 'Customer Satisfaction Score',
-          variableName: 'satisfaction',
-          value: 90,
-          max: 100,
-          style: 'energy'
-        }
-      }
-    ],
-    connections: [
-      { id: 'sc1', fromNode: 'sup_chat', fromPort: 'onMessage', toNode: 'sup_filter', toPort: 'trigger' },
-      { id: 'sc2', fromNode: 'sup_chat', fromPort: 'message', toNode: 'sup_filter', toPort: 'input' },
-      { id: 'sc3', fromNode: 'sup_filter', fromPort: 'default', toNode: 'sup_llm', toPort: 'trigger' },
-      { id: 'sc4', fromNode: 'sup_chat', fromPort: 'message', toNode: 'sup_llm', toPort: 'context' },
-      { id: 'sc5', fromNode: 'sup_llm', fromPort: 'trigger', toNode: 'sup_chat', toPort: 'trigger' },
-      { id: 'sc6', fromNode: 'sup_llm', fromPort: 'narrative', toNode: 'sup_chat', toPort: 'botMessage' }
-    ]
-  },
-
-  // ==========================================
-  // TEMPLATE 4: SCI-FI INTERACTIVE STORY
-  // ==========================================
   template_story: {
     metadata: {
-      title: 'The Derelict Signal (Sci-Fi Story)',
-      description: 'Atmospheric sci-fi mystery with dynamic story progression, choice buttons, and Cyberpunk theme.',
-      created: new Date().toISOString()
+      title: 'Sci-Fi Ship Terminal',
+      description: 'Cyberpunk terminal interface with Hull & Oxygen bars, custom command input, and ship AI computer.',
+      version: '2.0.0'
     },
     variables: {
-      sanity: 100,
-      oxygen: 92
+      hull: 78,
+      oxygen: 92,
+      sector: 'Orion-7B'
     },
     nodes: [
       {
-        id: 'st_theme',
+        id: 'node_1',
         type: 'ui.theme',
-        title: 'Cyberpunk Theme',
-        x: 60,
-        y: 50,
-        properties: { theme: 'cyberpunk' }
+        title: 'Neon Terminal Theme',
+        x: 48, y: 48, width: 255,
+        properties: { theme: 'cyberpunk', accentColor: '#00f0ff', fontStyle: 'mono', layout: 'stack' }
       },
       {
-        id: 'st_story',
+        id: 'node_2',
+        type: 'ui.header',
+        title: 'Ship Header',
+        x: 368, y: 48, width: 255,
+        properties: { title: 'USCSS AETHER // CORE', subtitle: 'Deep Space Telemetry & Command Console', badge: 'ALERT' }
+      },
+      {
+        id: 'node_3',
+        type: 'ui.stat_bar',
+        title: 'Hull Integrity',
+        x: 48, y: 400, width: 255,
+        properties: { label: 'Hull Integrity', variableName: 'hull', value: 78, max: 100, style: 'shield' }
+      },
+      {
+        id: 'node_4',
+        type: 'ui.stat_bar',
+        title: 'Oxygen Reserve',
+        x: 48, y: 780, width: 255,
+        properties: { label: 'O2 Reserve', variableName: 'oxygen', value: 92, max: 100, style: 'mana' }
+      },
+      {
+        id: 'node_5',
         type: 'ui.story',
-        title: 'UI Terminal Screen',
-        x: 360,
-        y: 50,
+        title: 'Telemetry Feed',
+        x: 1088, y: 320, width: 270,
         properties: {
-          title: 'DECK 04 - USS HYPERION',
-          text: 'Emergency lights bathe the bulkhead in blood-red pulses. The deep space signal repeats every 14.8 seconds: "THEY ARE AWAKE".'
+          title: 'MAINFRAME OUTPUT',
+          text: 'SYSTEM ONLINE. An unknown distress beacon is pulsing in **Sector Orion-7B**.\n\nEnter a directive below to query the Ship AI.',
+          appendMode: false
         }
       },
       {
-        id: 'st_choices',
-        type: 'ui.choice_buttons',
-        title: 'UI Tactical Choices',
-        x: 720,
-        y: 50,
-        properties: {
-          choice1: 'Override the airlock seal with manual hydraulics',
-          choice2: 'Interface terminal with ship AI mainframe',
-          choice3: 'Prime personal sidearm and scan corridors'
-        }
+        id: 'node_6',
+        type: 'ui.input_form',
+        title: 'Bridge Command Input',
+        x: 368, y: 460, width: 260,
+        properties: { label: 'BRIDGE DIRECTIVE', placeholder: 'e.g. Scan beacon, reroute reactor power...', buttonText: 'EXECUTE' }
       },
       {
-        id: 'st_oxy',
-        type: 'ui.stat_bar',
-        title: 'UI Oxygen Level',
-        x: 60,
-        y: 300,
+        id: 'node_7',
+        type: 'llm.universal',
+        title: 'Ship AI Core',
+        x: 720, y: 240, width: 295,
         properties: {
-          label: 'Suit Oxygen Reserve',
-          variableName: 'oxygen',
-          value: 92,
-          max: 100,
-          style: 'mana'
-        }
-      },
-      {
-        id: 'st_sanity',
-        type: 'ui.stat_bar',
-        title: 'UI Crew Sanity',
-        x: 360,
-        y: 300,
-        properties: {
-          label: 'Neural Stability',
-          variableName: 'sanity',
-          value: 100,
-          max: 100,
-          style: 'sanity'
+          provider: 'default',
+          model: 'gpt-4o-mini',
+          temperature: 0.6,
+          systemPrompt: 'You are a terse sci_fi derelict ship computer AI. Respond in tactical telemetry format.'
         }
       }
     ],
-    connections: []
+    connections: [
+      { id: 'conn_1', fromNode: 'node_6', fromPort: 'onSubmit', toNode: 'node_7', toPort: 'trigger' },
+      { id: 'conn_2', fromNode: 'node_6', fromPort: 'value', toNode: 'node_7', toPort: 'prompt' },
+      { id: 'conn_3', fromNode: 'node_7', fromPort: 'onComplete', toNode: 'node_5', toPort: 'trigger' },
+      { id: 'conn_4', fromNode: 'node_7', fromPort: 'text', toNode: 'node_5', toPort: 'text' }
+    ]
   }
-
 };

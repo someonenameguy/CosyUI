@@ -1,156 +1,195 @@
 /**
- * CosyUI - Sanitizer & Error Prevention
- * Type checking, DAG cycle detection, API key scrubbing, and defensive validation.
+ * CosyUI v2 - Sanitizer, Type Coercion, Cycle Guard & Safe Markdown Renderer
  */
-
 export const Sanitizer = {
   /**
-   * Port type compatibility matrix
+   * Validate whether two port types can be connected
    */
-  canConnectPorts(fromPort, toPort) {
-    if (!fromPort || !toPort) return false;
-    
-    // Cannot connect output to output, or input to input
-    if (fromPort.direction === toPort.direction) return false;
-
-    const outPort = fromPort.direction === 'output' ? fromPort : toPort;
-    const inPort = fromPort.direction === 'input' ? fromPort : toPort;
-
-    const outType = (outPort.type || 'any').toLowerCase();
-    const inType = (inPort.type || 'any').toLowerCase();
-
-    // Trigger (Execution Flow) ports must connect strictly to Trigger ports
-    if (outType === 'trigger' || inType === 'trigger') {
-      return outType === inType;
+  areTypesCompatible(fromType, toType) {
+    if (!fromType || !toType) return false;
+    if (fromType === 'trigger' || toType === 'trigger') {
+      return fromType === 'trigger' && toType === 'trigger';
     }
+    if (fromType === 'any' || toType === 'any') return true;
+    if (fromType === toType) return true;
 
-    // Wildcard 'any' accepts any data type
-    if (inType === 'any' || outType === 'any') return true;
-
-    // Identical data types
-    if (outType === inType) return true;
-
-    // Permitted data coercions:
-    // Any primitive can be read as a string
-    if (inType === 'string') return true;
-
-    // Numbers can be coerced to boolean (0 = false, others = true)
-    if (inType === 'boolean' && outType === 'number') return true;
-
+    // Allow safe implicit conversions to string
+    if (toType === 'string' && ['number', 'boolean', 'object', 'array'].includes(fromType)) {
+      return true;
+    }
+    // Allow string to number coercion
+    if (fromType === 'string' && toType === 'number') return true;
     return false;
   },
 
   /**
-   * Coerce data value to target port type
+   * Coerce a runtime value safely to the target port type
    */
-  coerceValue(value, targetType) {
-    if (value === undefined || value === null) return value;
-    switch ((targetType || '').toLowerCase()) {
+  coerceValue(val, targetType) {
+    if (val === undefined || val === null) {
+      switch (targetType) {
+        case 'string': return '';
+        case 'number': return 0;
+        case 'boolean': return false;
+        case 'array': return [];
+        case 'object': return {};
+        default: return val;
+      }
+    }
+
+    switch (targetType) {
       case 'string':
-        if (typeof value === 'object') {
-          try { return JSON.stringify(value); } catch { return String(value); }
+        if (typeof val === 'object') {
+          try { return JSON.stringify(val); } catch { return String(val); }
         }
-        return String(value);
-      case 'number':
-        const num = Number(value);
-        return isNaN(num) ? 0 : num;
+        return String(val);
+      case 'number': {
+        const n = Number(val);
+        return Number.isFinite(n) ? n : 0;
+      }
       case 'boolean':
-        return Boolean(value);
+        if (typeof val === 'string') {
+          const lower = val.trim().toLowerCase();
+          return lower !== '' && lower !== 'false' && lower !== '0' && lower !== 'no';
+        }
+        return Boolean(val);
       case 'array':
-        return Array.isArray(value) ? value : [value];
+        if (Array.isArray(val)) return val;
+        if (typeof val === 'string') {
+          const trimmed = val.trim();
+          if (trimmed.startsWith('[')) {
+            try {
+              const parsed = JSON.parse(trimmed);
+              if (Array.isArray(parsed)) return parsed;
+            } catch {}
+          }
+          return trimmed ? trimmed.split(/\r?\n|,/).map(s => s.trim()).filter(Boolean) : [];
+        }
+        return [val];
       case 'object':
-        if (typeof value === 'object') return value;
-        try { return JSON.parse(value); } catch { return { value }; }
+        if (typeof val === 'object' && !Array.isArray(val)) return val;
+        if (typeof val === 'string') {
+          try {
+            const parsed = JSON.parse(val);
+            if (parsed && typeof parsed === 'object') return parsed;
+          } catch {}
+        }
+        return { value: val };
       default:
-        return value;
+        return val;
     }
   },
 
   /**
-   * Detect circular references in value dataflow using 3-color DFS
-   * Returns true if cycle exists
+   * Deeply scrub sensitive API keys/tokens before project export
    */
-  hasCycle(graph) {
-    const adj = new Map();
-    for (const node of graph.nodes.values()) {
-      adj.set(node.id, []);
+  scrubSensitiveKeys(obj) {
+    const sensitivePattern = /(api[_-]?key|openai[_-]?key|anthropic[_-]?key|gemini[_-]?key|openrouter[_-]?key|secret|token|password|authorization|bearer)/i;
+    const seen = new WeakSet();
+
+    function cloneAndScrub(val) {
+      if (val === null || typeof val !== 'object') return val;
+      if (seen.has(val)) return null;
+      seen.add(val);
+
+      if (Array.isArray(val)) {
+        return val.map(cloneAndScrub);
+      }
+
+      const out = {};
+      for (const [k, v] of Object.entries(val)) {
+        if (sensitivePattern.test(k)) {
+          continue;
+        }
+        out[k] = cloneAndScrub(v);
+      }
+      return out;
     }
 
-    // Populate adjacency list from non-trigger connections
-    for (const conn of graph.connections.values()) {
-      const fromPort = graph.getPort(conn.fromNode, conn.fromPort);
-      if (fromPort && fromPort.type !== 'trigger') {
-        if (adj.has(conn.fromNode)) {
-          adj.get(conn.fromNode).push(conn.toNode);
+    return cloneAndScrub(obj);
+  },
+
+  /**
+   * Detect if connecting fromNodeId -> toNodeId creates a directed cycle
+   */
+  detectCycle(connections, fromNodeId, toNodeId) {
+    if (fromNodeId === toNodeId) return true;
+    const adj = new Map();
+    const connList = connections instanceof Map ? Array.from(connections.values()) : (connections || []);
+
+    for (const c of connList) {
+      if (!adj.has(c.fromNode)) adj.set(c.fromNode, []);
+      adj.get(c.fromNode).push(c.toNode);
+    }
+
+    // BFS from toNodeId to see if we can reach fromNodeId
+    const visited = new Set([toNodeId]);
+    const queue = [toNodeId];
+    while (queue.length > 0) {
+      const curr = queue.shift();
+      if (curr === fromNodeId) return true;
+      const neighbors = adj.get(curr) || [];
+      for (const next of neighbors) {
+        if (!visited.has(next)) {
+          visited.add(next);
+          queue.push(next);
         }
       }
     }
-
-    // 0 = unvisited (white), 1 = visiting (gray), 2 = visited (black)
-    const state = new Map();
-    for (const nodeId of adj.keys()) {
-      state.set(nodeId, 0);
-    }
-
-    function dfs(u) {
-      state.set(u, 1);
-      for (const v of (adj.get(u) || [])) {
-        if (state.get(v) === 1) return true; // Cycle detected
-        if (state.get(v) === 0 && dfs(v)) return true;
-      }
-      state.set(u, 2);
-      return false;
-    }
-
-    for (const nodeId of adj.keys()) {
-      if (state.get(nodeId) === 0) {
-        if (dfs(nodeId)) return true;
-      }
-    }
-
     return false;
   },
 
   /**
-   * Scrub sensitive API keys and secrets before exporting project JSON
+   * Escape HTML special characters to prevent XSS
    */
-  scrubSensitiveKeys(projectData) {
-    if (!projectData) return projectData;
-    const cloned = JSON.parse(JSON.stringify(projectData));
-
-    // Delete any top-level keys
-    delete cloned.apiKey;
-    delete cloned.apiKeys;
-    delete cloned.secrets;
-
-    // Check node properties for api key fields
-    if (Array.isArray(cloned.nodes)) {
-      for (const node of cloned.nodes) {
-        if (node.properties) {
-          delete node.properties.apiKey;
-          delete node.properties.openAiKey;
-          delete node.properties.anthropicKey;
-          delete node.properties.openRouterKey;
-        }
-      }
-    }
-
-    return cloned;
+  escapeHtml(str) {
+    if (str === null || str === undefined) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
   },
 
   /**
-   * Validate project JSON schema
+   * Lightweight, safe Markdown-to-HTML renderer (zero external deps, XSS-safe)
    */
-  validateProjectSchema(data) {
-    if (!data || typeof data !== 'object') {
-      throw new Error('Invalid project file: payload must be a JSON object.');
+  renderSafeMarkdown(text) {
+    const escaped = this.escapeHtml(text || '');
+    const lines = escaped.split(/\r?\n/);
+    const out = [];
+    let inList = false;
+
+    const formatInline = (line) => line
+      .replace(/`([^`]+)`/g, '<code>$1</code>')
+      .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+      .replace(/\*([^*]+)\*/g, '<em>$1</em>');
+
+    for (const rawLine of lines) {
+      const line = rawLine.trimEnd();
+      if (/^###\s+(.+)/.test(line)) {
+        if (inList) { out.push('</ul>'); inList = false; }
+        out.push(`<h4>${formatInline(line.replace(/^###\s+/, ''))}</h4>`);
+      } else if (/^##\s+(.+)/.test(line)) {
+        if (inList) { out.push('</ul>'); inList = false; }
+        out.push(`<h3>${formatInline(line.replace(/^##\s+/, ''))}</h3>`);
+      } else if (/^#\s+(.+)/.test(line)) {
+        if (inList) { out.push('</ul>'); inList = false; }
+        out.push(`<h2>${formatInline(line.replace(/^#\s+/, ''))}</h2>`);
+      } else if (/^[-*]\s+(.+)/.test(line)) {
+        if (!inList) { out.push('<ul>'); inList = true; }
+        out.push(`<li>${formatInline(line.replace(/^[-*]\s+/, ''))}</li>`);
+      } else if (line.trim() === '') {
+        if (inList) { out.push('</ul>'); inList = false; }
+        out.push('<div class="md-spacer"></div>');
+      } else {
+        if (inList) { out.push('</ul>'); inList = false; }
+        out.push(`<p>${formatInline(line)}</p>`);
+      }
     }
-    if (!Array.isArray(data.nodes)) {
-      throw new Error('Invalid project file: missing "nodes" array.');
-    }
-    if (!Array.isArray(data.connections)) {
-      throw new Error('Invalid project file: missing "connections" array.');
-    }
-    return true;
+
+    if (inList) out.push('</ul>');
+    return out.join('');
   }
 };
