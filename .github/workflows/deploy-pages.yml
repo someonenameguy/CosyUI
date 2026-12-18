@@ -30,7 +30,14 @@ jobs:
       - name: Fetch all branches
         run: |
           git config remote.origin.fetch "+refs/heads/*:refs/remotes/origin/*"
-          git fetch --all
+          for attempt in 1 2 3; do
+            if GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=20 git fetch --prune origin; then
+              break
+            fi
+            echo "Fetch attempt $attempt failed; retrying in 5s..."
+            sleep 5
+          done
+          git branch -a
 
       - name: Setup Node.js
         uses: actions/setup-node@v4

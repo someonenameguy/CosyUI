@@ -306,3 +306,52 @@
   color: #ffffff;
   background: rgba(255, 255, 255, 0.1);
 }
+
+/* Keep #app within the viewport when the branch sub-page banner is shown */
+body:has(> .cosy-subpage-banner) {
+  display: flex;
+  flex-direction: column;
+}
+
+body:has(> .cosy-subpage-banner) > #app {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: auto;
+}
+
+/* Responsive adjustments to match CosyUI v2 breakpoints */
+@media (max-width: 960px) {
+  .cosy-branch-trigger {
+    padding: 4px 8px;
+    gap: 4px;
+  }
+
+  .cosy-branch-name {
+    max-width: 96px;
+  }
+
+  .cosy-branch-pill-badge {
+    display: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .cosy-branch-name {
+    display: none;
+  }
+
+  .cosy-branch-menu {
+    position: fixed;
+    top: 56px;
+    left: 12px;
+    right: 12px;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .cosy-subpage-banner {
+    padding: 6px 10px;
+    font-size: 11px;
+  }
+}
+
