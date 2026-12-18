@@ -71,5 +71,7 @@ Standard generative LLMs write free-form text token by token, which adds latency
 
 - **Settings Modal (`modalSettings`)**: Adds a **Decision Models (System One)** configuration block with Default Decision Provider, Default Decision Model ID, Simple Jev Classifier URL, and optional Simple Jev API Key.
 - **Sanitizer**: Scrubs `simpleJevApiKey` / `featherlessKey` automatically on project export.
-- **Starter Template (`template_decision`)**: Adds **Decision Model Triage Router** demonstrating `llm.decision_router` + `llm.decision` guardrails with a live Player UI.
+- **Starter Templates**:
+  - `template_decision` (**Decision Model Triage Router**): demonstrates `llm.decision` (`score`) + `llm.decision_router` (`choice`) with a live Player telemetry HUD.
+  - `template_decision_guardrail` (**Decision Model Guardrail Gate**): demonstrates the `llm.decision` block in `noul` (yes/no) mode gating an `llm.universal` node via `onPass` (invoke LLM) and `onFail` (short-circuit with 0 output tokens).
 - **Standalone HTML Bundler**: Embeds lightweight offline decision evaluation for `llm.decision` and `llm.decision_router` nodes.

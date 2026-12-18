@@ -522,6 +522,195 @@ export const ProjectTemplates = {
       { id: 'conn_20', fromNode: 'node_5', fromPort: 'decision', toNode: 'node_11', toPort: 'c' },
       { id: 'conn_21', fromNode: 'node_11', fromPort: 'prompt', toNode: 'node_12', toPort: 'text' }
     ]
+  },
+
+  template_decision_guardrail: {
+    metadata: {
+      title: 'Decision Model Guardrail Gate',
+      description: 'Example workflow using the Decision Model (llm.decision) block in yes/no (noul) mode to gate a generative LLM via onPass / onFail branches.',
+      version: '2.0.0'
+    },
+    variables: {
+      verdict: 'Waiting',
+      noul_prob: '—',
+      approved_count: 0,
+      blocked_count: 0
+    },
+    nodes: [
+      {
+        id: 'node_1',
+        type: 'ui.theme',
+        title: 'Gatekeeper Theme',
+        x: 48, y: 48, width: 255,
+        properties: { theme: 'cosy-dark', accentColor: '#f59e0b', fontStyle: 'sans', layout: 'stack' }
+      },
+      {
+        id: 'node_2',
+        type: 'ui.header',
+        title: 'Guardrail Header',
+        x: 368, y: 48, width: 280,
+        properties: {
+          title: 'Decision Model Policy Gate',
+          subtitle: 'Uses llm.decision (noul) to gate an LLM with onPass / onFail',
+          badge: 'llm.decision'
+        }
+      },
+      {
+        id: 'node_3',
+        type: 'ui.variable_display',
+        title: 'Gatekeeper HUD',
+        x: 48, y: 384, width: 255,
+        properties: { title: 'Gate Metrics', variables: 'verdict, noul_prob, approved_count, blocked_count' }
+      },
+      {
+        id: 'node_4',
+        type: 'ui.choice_buttons',
+        title: 'Test Messages',
+        x: 48, y: 592, width: 280,
+        properties: {
+          title: 'Pick a Customer Message to Evaluate',
+          choices: [
+            'My mug arrived broken and damaged, please issue a refund',
+            'Just saying hello, everything works fine and I am happy',
+            'The package arrived cracked and I want my money back urgently'
+          ]
+        }
+      },
+      {
+        id: 'node_5',
+        type: 'llm.decision',
+        title: 'Refund Policy Gate (noul)',
+        x: 384, y: 368, width: 315,
+        properties: {
+          provider: 'default',
+          model: '',
+          questionType: 'noul',
+          questionId: 'refund_eligible',
+          instructions: 'Is the customer reporting a damaged or broken item and requesting a refund?',
+          criteria: 'true: Product arrived damaged, broken, cracked, defective, or requests a refund or money back\nfalse: Greeting, compliment, working fine, happy feedback, or no refund requested',
+          threshold: 0.55
+        }
+      },
+      {
+        id: 'node_6',
+        type: 'game.var_set',
+        title: 'Save P(yes)',
+        x: 784, y: 48, width: 245,
+        properties: { name: 'noul_prob', operation: 'set', amount: '0' }
+      },
+      {
+        id: 'node_7',
+        type: 'game.var_set',
+        title: 'Mark Approved',
+        x: 784, y: 304, width: 245,
+        properties: { name: 'verdict', operation: 'set', amount: 'APPROVED (onPass)' }
+      },
+      {
+        id: 'node_8',
+        type: 'game.var_set',
+        title: 'Count Approved',
+        x: 1088, y: 192, width: 245,
+        properties: { name: 'approved_count', operation: 'add', amount: '1' }
+      },
+      {
+        id: 'node_9',
+        type: 'llm.prompt',
+        title: 'Refund Reply Prompt',
+        x: 1088, y: 448, width: 275,
+        properties: {
+          template: 'Customer refund request: {{a}}\nDecision Model P(yes): {{var.noul_prob}}\nApprove the refund politely and outline next steps.'
+        }
+      },
+      {
+        id: 'node_10',
+        type: 'llm.universal',
+        title: 'Support Agent LLM',
+        x: 1424, y: 208, width: 295,
+        properties: {
+          provider: 'default',
+          model: 'gpt-4o-mini',
+          temperature: 0.5,
+          systemPrompt: 'You are a helpful customer support specialist handling approved refund tickets.'
+        }
+      },
+      {
+        id: 'node_10b',
+        type: 'game.var_set',
+        title: 'Store Approved Reply',
+        x: 1776, y: 208, width: 245,
+        properties: { name: 'output_text', operation: 'set', amount: '' }
+      },
+      {
+        id: 'node_11a',
+        type: 'game.var_set',
+        title: 'Mark Skipped',
+        x: 784, y: 672, width: 245,
+        properties: { name: 'verdict', operation: 'set', amount: 'SKIPPED LLM (onFail)' }
+      },
+      {
+        id: 'node_11b',
+        type: 'game.var_set',
+        title: 'Count Skipped',
+        x: 1088, y: 720, width: 245,
+        properties: { name: 'blocked_count', operation: 'add', amount: '1' }
+      },
+      {
+        id: 'node_11c',
+        type: 'llm.prompt',
+        title: 'Skipped Gate Notice',
+        x: 1424, y: 736, width: 290,
+        properties: {
+          template: '### Decision Model Gate: LLM Skipped (onFail)\n\n- **Message**: "{{a}}"\n- **Decision (`noul`)**: `false` — `P(yes) = {{var.noul_prob}}` (below threshold `0.55`)\n- **Action**: Short-circuited before calling the Support Agent LLM (**0 output tokens spent**).\n\n*Pick a damaged-item message above to trigger `onPass` and invoke the LLM!*'
+        }
+      },
+      {
+        id: 'node_11d',
+        type: 'game.var_set',
+        title: 'Store Gate Notice',
+        x: 1776, y: 688, width: 245,
+        properties: { name: 'output_text', operation: 'set', amount: '' }
+      },
+      {
+        id: 'node_13',
+        type: 'game.var_get',
+        title: 'Read Output Text',
+        x: 1776, y: 464, width: 220,
+        properties: { name: 'output_text', fallback: '' }
+      },
+      {
+        id: 'node_12',
+        type: 'ui.story',
+        title: 'Gatekeeper Output',
+        x: 2080, y: 432, width: 280,
+        properties: {
+          title: 'Gatekeeper Output',
+          text: 'Click one of the customer messages above to watch the **Decision Model (`llm.decision`)** block score `P(yes)` with zero output tokens and branch to **Support Agent LLM (`onPass`)** or **Skip LLM (`onFail`)**.',
+          appendMode: false
+        }
+      }
+    ],
+    connections: [
+      { id: 'conn_1', fromNode: 'node_4', fromPort: 'onSelect', toNode: 'node_5', toPort: 'trigger' },
+      { id: 'conn_2', fromNode: 'node_4', fromPort: 'selected', toNode: 'node_5', toPort: 'state' },
+      { id: 'conn_3', fromNode: 'node_5', fromPort: 'onComplete', toNode: 'node_6', toPort: 'trigger' },
+      { id: 'conn_4', fromNode: 'node_5', fromPort: 'value', toNode: 'node_6', toPort: 'value' },
+      { id: 'conn_5', fromNode: 'node_5', fromPort: 'onPass', toNode: 'node_7', toPort: 'trigger' },
+      { id: 'conn_6', fromNode: 'node_7', fromPort: 'trigger', toNode: 'node_8', toPort: 'trigger' },
+      { id: 'conn_7', fromNode: 'node_8', fromPort: 'trigger', toNode: 'node_10', toPort: 'trigger' },
+      { id: 'conn_8', fromNode: 'node_4', fromPort: 'selected', toNode: 'node_9', toPort: 'a' },
+      { id: 'conn_9', fromNode: 'node_9', fromPort: 'prompt', toNode: 'node_10', toPort: 'prompt' },
+      { id: 'conn_10', fromNode: 'node_10', fromPort: 'onComplete', toNode: 'node_10b', toPort: 'trigger' },
+      { id: 'conn_11', fromNode: 'node_10', fromPort: 'text', toNode: 'node_10b', toPort: 'value' },
+      { id: 'conn_12', fromNode: 'node_10b', fromPort: 'trigger', toNode: 'node_12', toPort: 'trigger' },
+      { id: 'conn_13', fromNode: 'node_5', fromPort: 'onFail', toNode: 'node_11a', toPort: 'trigger' },
+      { id: 'conn_14', fromNode: 'node_11a', fromPort: 'trigger', toNode: 'node_11b', toPort: 'trigger' },
+      { id: 'conn_15', fromNode: 'node_11b', fromPort: 'trigger', toNode: 'node_11d', toPort: 'trigger' },
+      { id: 'conn_16', fromNode: 'node_4', fromPort: 'selected', toNode: 'node_11c', toPort: 'a' },
+      { id: 'conn_17', fromNode: 'node_11c', fromPort: 'prompt', toNode: 'node_11d', toPort: 'value' },
+      { id: 'conn_18', fromNode: 'node_11d', fromPort: 'trigger', toNode: 'node_12', toPort: 'trigger' },
+      { id: 'conn_19', fromNode: 'node_13', fromPort: 'value', toNode: 'node_12', toPort: 'text' }
+    ]
   }
 };
+
 
